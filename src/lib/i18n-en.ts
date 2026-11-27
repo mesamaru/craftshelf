@@ -2150,7 +2150,6 @@ export const EN_RULES: [RegExp, To][] = [
   [/^次: (.+)$/, (_, s) => "Next: " + (EN[s] ?? s)],
   [/^アドオン (\d+) 件$/, "$1 add-ons"],
   [/^\/ (\d+) 台$/, "/ $1"],
-  [/^ほか (\d+) 台はサーバーの画面で$/, "$1 more on the Servers page"],
   [/^止まっている (\d+) 台$/, "$1 stopped"],
   [/^毎日 (\d+:\d+) に自動で$/, "Daily at $1"],
   [/^ · Minecraft (.+) が出ています$/, " · Minecraft $1 is out"],

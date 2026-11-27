@@ -84,8 +84,8 @@ function Home() {
   // 処理(パネルのデータベースだけを読む。上のバーのしるしと 1 回にまとめる)
   const [jobs, setJobs] = useState<Job[] | null>(null);
   useEffect(() => { if (teamKey !== null) sharedJobs().then(setJobs, () => setJobs([])); }, [teamKey]);
-  // サーバーの稼働は、左のメニューと同じ 8 台を同じ間隔で(同じ 1 回の問い合わせにまとまるので、Pterodactyl への問い合わせは増えない)
-  const st = useStatuses((cat?.servers ?? []).slice(0, SHOW_SERVERS).map((s) => s.id), 60_000);
+  // サーバーの稼働は、左のメニューと同じ間隔で(同じ 1 回の問い合わせにまとまる)。8 台より多いときは、数えるためにすべてを取る
+  const st = useStatuses((cat?.servers ?? []).slice(0, SHOW_SERVERS).map((s) => s.id), 60_000, (cat?.servers.length ?? 0) > SHOW_SERVERS);
 
   const items = cat?.items ?? [];
   const files = items.reduce((s, i) => s + i.files, 0);
@@ -97,9 +97,8 @@ function Home() {
   const max = Math.max(1, ...counts.map(([, n]) => n));
   const noMc = items.filter((i) => !i.mc.length).length;
   const pct = items.length ? Math.round((linked.length / items.length) * 100) : 0;
-  const shownServers = (cat?.servers ?? []).slice(0, SHOW_SERVERS);
   const stateOf = (id: string) => { const x = st[id]; return typeof x === "object" ? x.state : x === undefined ? "" : "unknown"; };
-  const known = shownServers.filter((s) => stateOf(s.id));
+  const known = (cat?.servers ?? []).filter((s) => stateOf(s.id));
   const running = known.filter((s) => stateOf(s.id) === "running").length;
   const runningJobs = (jobs ?? []).filter((x) => x.state === "running" || x.state === "queued").length;
   const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
@@ -118,8 +117,8 @@ function Home() {
     tiles: (
       <div className="tiles">
         <Tile to="/servers" icon="servers" k="動いているサーバー" warn={known.length > running}
-          v={cat.servers.length ? <>{known.length ? running : "—"}<small>{`/ ${shownServers.length} 台`}</small></> : "—"}
-          s={!cat.servers.length ? "まだサーバーがありません" : cat.servers.length > SHOW_SERVERS ? `ほか ${cat.servers.length - SHOW_SERVERS} 台はサーバーの画面で` : !known.length ? "確かめています…" : known.length > running ? `止まっている ${known.length - running} 台` : "すべて動いています"} />
+          v={cat.servers.length ? <>{known.length ? running : "—"}<small>{`/ ${cat.servers.length} 台`}</small></> : "—"}
+          s={!cat.servers.length ? "まだサーバーがありません" : !known.length ? "確かめています…" : known.length > running ? `止まっている ${known.length - running} 台` : "すべて動いています"} />
         <Tile to="/" search={{ f: "upd" }} icon="reload" k="更新があるもの" warn={upd.length > 0} v={<>{old ? upd.length : "—"}<small>件</small></>} s={linked.length ? (old ? "どこかのサーバーに古い版" : "押すと確かめます") : "配布元がわかるものがありません"} />
         <Tile to="/jobs" icon="jobs" k="処理" warn={failedJobs > 0} v={<>{jobs ? (runningJobs || failedJobs) : "—"}<small>件</small></>}
           s={!jobs ? "" : runningJobs ? "動いています" : failedJobs ? "24 時間以内に失敗" : "動いている処理はありません"} />

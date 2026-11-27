@@ -113,6 +113,16 @@ describe("フォルダのサーバーを追加する", () => {
     expect((await servers.browseHost(owner, root)).entries.map((e) => e.name)).toEqual(["plugins", "paper-1.21.4-123.jar"]);
   });
 
+  it("場所を後から変えられる(管理者以上。パネルのデータのフォルダ・無いフォルダは断る)", async () => {
+    const other = mkdtempSync(join(tmpdir(), "cs-local-moved-"));
+    expect(await code(servers.moveLocal(editor, id, other))).toBe(403);
+    expect(await code(servers.moveLocal(owner, id, dataDir))).toBe(400);
+    expect(await code(servers.moveLocal(owner, id, join(other, "nope")))).toBe(400);
+    expect(await servers.moveLocal(owner, id, other)).toEqual({ rootDir: other });
+    expect((await servers.localSettings(owner, id)).rootDir).toBe(other);
+    await servers.moveLocal(owner, id, root); // 戻す(あとのテストで使う)
+  });
+
   it("自分用の版でなければ使えない", async () => {
     const svc = serverService({ db: t.db, auth: t.auth, secret: SECRET, fetch: fake });
     expect(await code(svc.addLocal(owner, { rootDir: root, name: "" }))).toBe(400);

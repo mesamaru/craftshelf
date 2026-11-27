@@ -421,6 +421,30 @@ export function serverService(deps: Deps) {
       return { id, profile: found };
     },
 
+    /** フォルダのサーバーの場所を変える(サーバーのフォルダを移したとき。管理者以上だけ。入れたものの記録はそのまま) */
+    async moveLocal(headers: Headers, id: string, rootDir: string) {
+      const who = await requireTeam(auth, headers, { server: ["update"], ...HOST_ADMIN });
+      if (!deps.local) throw new HttpError(400, "フォルダのサーバーは、自分で動かす CraftShelf だけで使えます");
+      await needServerAccess(deps, who, id);
+      const [l] = await db.select({ name: server.name, rootDir: localServer.rootDir }).from(localServer).innerJoin(server, eq(localServer.serverId, server.id))
+        .where(and(eq(server.id, id), eq(server.teamId, who.teamId)));
+      if (!l) throw new HttpError(404, "フォルダのサーバーが見つかりません");
+      let root: string;
+      try {
+        root = checkRoot(rootDir, deps.local.dataDir);
+      } catch (e) {
+        throw new HttpError(400, (e as Error).message);
+      }
+      if (root === l.rootDir) return { rootDir: root };
+      const dup = await db.select({ id: localServer.serverId }).from(localServer).innerJoin(server, eq(localServer.serverId, server.id))
+        .where(and(eq(server.teamId, who.teamId), eq(localServer.rootDir, root)));
+      if (dup.length) throw new HttpError(400, "このフォルダのサーバーは、もう追加しています");
+      await db.update(localServer).set({ rootDir: root, updatedAt: new Date() }).where(eq(localServer.serverId, id));
+      statusMemo.delete(`${who.teamId}:${id}`);
+      await record({ teamId: who.teamId, userId: who.user.id, kind: "admin", action: "フォルダのサーバーの場所を変える", target: l.name, detail: `${l.rootDir} → ${root}` });
+      return { rootDir: root };
+    },
+
     /** フォルダのサーバーの起動・停止・RCON の設定(パスワードは返さない。管理者以上だけ) */
     async localSettings(headers: Headers, id: string) {
       const who = await requireTeam(auth, headers, { server: ["update"], ...HOST_ADMIN });

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { setProfile } from "./library-api";
-import { localSettings, listServers, removeServer, renameServer, serverAssignments, setLocalSettings, setPingAddress, setServerAssignment, testRcon } from "./servers-api";
+import { localSettings, listServers, removeServer, renameServer, serverAssignments, moveLocalServer, setLocalSettings, setPingAddress, setServerAssignment, testRcon } from "./servers-api";
 import { copyServer, setAutoUpdate } from "./sets-api";
 import { detectSoftware, installSoftware, rollbackSoftware, setSoftware, softwareBuilds, softwareInfo, updateSoftware } from "./software-api";
 import { SOFTWARE, SOFTWARE_IDS } from "./software";
@@ -13,7 +13,7 @@ import { getServerSchedule, setServerSchedule } from "./schedule-api";
 import { ApplyResults } from "./apply-results";
 import { roleLabel } from "./permissions";
 import { Btn, Info, Row, Sheet } from "./ui";
-import { confirmDialog } from "~/lib/dialog-queue";
+import { confirmDialog, promptDialog } from "~/lib/dialog-queue";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "うまくいきませんでした");
 
@@ -429,6 +429,7 @@ function LocalControl({ id, onSaved }: { id: string; onSaved: () => void }) {
   const load = useServerFn(localSettings);
   const save = useServerFn(setLocalSettings);
   const test = useServerFn(testRcon);
+  const move = useServerFn(moveLocalServer);
   const [s, setS] = useState<Awaited<ReturnType<typeof localSettings>> | null>(null);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -456,7 +457,20 @@ function LocalControl({ id, onSaved }: { id: string; onSaved: () => void }) {
   };
   return (
     <>
-      <p className="sub"><span>フォルダ </span><span className="path" translate="no">{s.rootDir}</span>
+      <p className="sub"><span>フォルダ </span><span className="path" translate="no">{s.rootDir}</span>{" "}
+        <button className="link" type="button" disabled={busy} onClick={async () => {
+          const to = await promptDialog({ title: "フォルダの場所を変える", message: "サーバーのフォルダを移したときに、新しい場所を入れます(中身は移しません)。", value: s.rootDir, max: 1000 });
+          if (!to || to === s.rootDir) return;
+          setError("");
+          try {
+            await move({ data: { id, rootDir: to } });
+            setS(await load({ data: { id } }));
+            setNote("フォルダの場所を変えました");
+            onSaved();
+          } catch (e) {
+            setError(message(e));
+          }
+        }}>場所を変える</button>
         <Info>コマンドは、パネルを動かしている PC の、サーバーのフォルダで実行します。Docker のコンテナを使うときは、パネルのコンテナに /var/run/docker.sock をマウントしてください(ほかのコンテナも操作できるようになるので、要るときだけ)。RCON は server.properties で enable-rcon=true にしてください。</Info>
       </p>
       <section className="group">

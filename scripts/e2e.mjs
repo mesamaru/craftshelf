@@ -255,7 +255,11 @@ await step("フォルダのサーバーを足すと、一覧と詳細のタブ�
   await page.waitForURL(/tab=addons/);
   await page.getByText("まだ何も入っていません。").waitFor();
   await page.getByRole("tab", { name: "ファイル" }).click();
-  await page.getByText("server.properties").waitFor();
+  await page.getByText("server.properties").first().waitFor();
+  // 近道から開ける(v02 の QUICK_FILES)
+  await page.locator('.chips[aria-label="近道"]').getByRole("button", { name: "server.properties" }).click();
+  await page.locator("textarea").first().waitFor();
+  if (!(await page.locator("textarea").first().inputValue()).includes("motd=e2e")) throw new Error("近道から server.properties が開いていません");
   await page.goBack(); // 戻るボタンで前のタブへ
   await page.waitForURL(/tab=addons/);
   await page.getByRole("tab", { name: "バックアップ" }).click(); // v02 の「保存」= ワールドのバックアップと変更の履歴

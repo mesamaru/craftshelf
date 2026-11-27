@@ -100,6 +100,9 @@ const Aside = () => <span className="tag" title="CraftShelf が、外したり�
 type Listing = Awaited<ReturnType<typeof listFiles>>;
 type Opened = Awaited<ReturnType<typeof readServerFile>>;
 
+// よく開くもの(v02 と同じ)。/ で終わるものはフォルダ
+const QUICK = ["server.properties", "plugins/", "config/", "ops.json", "whitelist.json"];
+
 /** 設定ファイル: フォルダをたどって開き、広く直す(保存の前に書き方を確かめる。保存する前の中身は履歴に残る) */
 export function Files({ id }: { id: string }) {
   const list = useServerFn(listFiles);
@@ -190,6 +193,9 @@ export function Files({ id }: { id: string }) {
         <button className="chip" type="button" translate="no" onClick={() => go("")}>/</button>
         {parts.map((p, i) => <button key={i} className="chip" type="button" translate="no" onClick={() => go(parts.slice(0, i + 1).join("/"))}>{p}/</button>)}
         <Info>テキストの設定ファイル(.properties・.yml・.json・.toml など、512 KB まで)を開いて直せます。保存する前の中身は履歴に残り、そこから戻せます。圧縮ファイル(.zip・.tar・.tar.gz・.tgz)は「展開」で、安全を確かめてから展開できます。</Info>
+      </div>
+      <div className="chips" aria-label="近道">
+        {QUICK.map((q) => <button key={q} className="chip" type="button" translate="no" disabled={!!busy} onClick={() => (q.endsWith("/") ? go(q.slice(0, -1)) : open(q))}>{q}</button>)}
       </div>
       <section className="group">
         {!listing && !error && <div className="row muted">読み込んでいます…</div>}

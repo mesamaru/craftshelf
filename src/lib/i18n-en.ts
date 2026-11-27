@@ -1222,6 +1222,7 @@ export const EN: Record<string, string> = {
   "サーバーをどのグループに入れるかは、表のサーバー名を押して選びます。": "Press a server name in the table to choose its group.",
   "サーバーを外す": "Remove server",
   "サーバーの名前を変える": "Rename server",
+  "近道": "Shortcuts",
   "サーバーの名前": "Server name",
   "名前を入力してください": "Enter a name",
   "このアプリの中での名前です。Pterodactyl・フォルダの名前は変わりません。": "This is the name inside this app. The name in Pterodactyl or the folder does not change.",

@@ -7,9 +7,9 @@ export const saveMyTheme = createServerFn({ method: "POST" })
   .validator(z.object({ mode: z.string().max(10), accent: z.string().max(10), preset: z.string().max(20), dim: z.number(), blur: z.number() }))
   .handler(async ({ data }) => (await import("~/server/instance")).prefs.setTheme(getRequest().headers, data));
 
-// 背景画像(縮めた画像の data URL。null で外す)。返すのは画面で使う場所
+// 背景画像(元画像の data URL・15 MB まで。null で外す)。返すのは画面で使う場所
 export const saveMyBackground = createServerFn({ method: "POST" })
-  .validator(z.object({ image: z.string().max(4 * 1024 * 1024).nullable() }))
+  .validator(z.object({ image: z.string().max(21 * 1024 * 1024).nullable() }))
   .handler(async ({ data }) => (await import("~/server/instance")).prefs.setBackground(getRequest().headers, data.image));
 
 // 画面の小さな設定(ライブラリの並び順など。~/lib/ui-prefs の cleanUi で捨てるものは捨てる)

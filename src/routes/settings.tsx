@@ -34,7 +34,7 @@ export const Route = createFileRoute("/settings")({
 const SECTIONS = ["profile", "security", "passkeys", "look", "tokens", "versions", "telemetry", "import", "feedback"] as const;
 type Section = (typeof SECTIONS)[number];
 const INFO: Partial<Record<Section, ReactNode>> = {
-  look: <><span>見た目と背景画像はアカウントに保存し、どの端末でも同じになります。背景画像は長い辺 1920 px までに縮めて保存し(2 MB まで)、テーマの背景の代わりに使います。</span><span>言語は、このブラウザでの表示だけが変わります。利用者が入力した名前などは訳しません。</span></>,
+  look: <><span>見た目と背景画像はアカウントに保存し、どの端末でも同じになります。背景画像は元の大きさで保存し(15 MB まで)、テーマの背景の代わりに使います。</span><span>言語は、このブラウザでの表示だけが変わります。利用者が入力した名前などは訳しません。</span></>,
   tokens: <><span>スクリプトなどから CraftShelf を操作するときに使います(使える API は「API の説明」にあります)。トークンは x-api-key か Authorization: Bearer で渡します。</span><span>選んでいるチームのもので、選んだ範囲の中で、あなたの権限(役割と、メンバーごとに足し引きした権限)のとおりに動きます。</span></>,
   versions: <><span>安定版のチャンネルは、確かめ終えた版だけを受け取り、最新にする・一つ前の版に戻すができます。開発版のチャンネルは、新しい機能を早く受け取り、以前の版を選んで戻せます。自動更新は、選んだチャンネルの新しい版を 6 時間ごとに確かめて入れます(大きな版上げ(v04 など)は自動では入れません)。</span><span>切り替える前に、パネルのバックアップを作ります(置き場所・残す数は定期バックアップの設定のもの)。データベースは「足すだけ」で変えていくので、前の版に戻してもデータは読めます。メンバーごとの権限などを知らない古い版には戻せません。選んだ版が起動できなかったときは、イメージの版に自動で戻ります。</span></>,
   telemetry: <span>開発の参考にするため、版・OS・使っている機能・登録数(おおまかな範囲)だけを送ります。名前・ファイル名・アドレス・IP アドレスなどは送りません。送るのは、ここをオンにしたときだけです。</span>,
@@ -625,7 +625,7 @@ function Appearance() {
     const { background: _, ...saved } = next;
     timer.current = setTimeout(() => { save({ data: saved }).catch((e) => setError(e instanceof Error ? e.message : "保存できませんでした")); }, 400);
   };
-  // 背景画像は縮めてからアカウントに保存し、保存できたら当てる(null で外す)
+  // 背景画像は元の大きさでアカウントに保存し、保存できたら当てる(null で外す)
   const setBackground = async (image: string | null) => {
     setError("");
     setBusy(true);

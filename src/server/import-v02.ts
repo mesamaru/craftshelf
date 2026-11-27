@@ -1132,7 +1132,7 @@ export function maybeImportV02SelfUpdate(opts: { v02Dir: string; v03Dir: string 
 
 // 背景画像(03.63.00 から。v02 の「マイ画像」= テーマ custom の users.prefs.bg_file、CONFIG_DIR/backgrounds/ のファイル)。
 // 見た目の設定の取り込みのあとで一度だけ(前に取り込んだパネルも、次の起動で)。v03 で背景画像を一度でも決めた人は上書きしない。
-// v03 では縮めずに置ける大きさ(PREF_LIMITS.backgroundBytes)までなので、大きいものは引き継がず理由を残す(画面で選び直すと縮めて保存する)
+// v03 では元の大きさで置ける上限(PREF_LIMITS.backgroundBytes)までなので、大きいものは引き継がず理由を残す
 export const backgroundReportPath = (v03Dir: string) => join(v03Dir, "import-v02-background.json");
 const V02_BG = /^u\d+-[0-9a-f]{16}\.(png|jpg|webp|gif)$/;
 

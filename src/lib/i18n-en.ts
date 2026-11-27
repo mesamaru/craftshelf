@@ -492,11 +492,11 @@ export const EN: Record<string, string> = {
   "背景のぼかし": "Background blur",
   "保存できませんでした": "Could not save",
   "見た目は、ログインしてから変えてください": "Sign in to change the appearance",
-  "見た目と背景画像はアカウントに保存し、どの端末でも同じになります。背景画像は長い辺 1920 px までに縮めて保存し(2 MB まで)、テーマの背景の代わりに使います。":
-    "The appearance and background image are saved to your account and are the same on every device. The background image is shrunk to 1920 px on its long side before saving (up to 2 MB) and replaces the theme background.",
+  "見た目と背景画像はアカウントに保存し、どの端末でも同じになります。背景画像は元の大きさで保存し(15 MB まで)、テーマの背景の代わりに使います。":
+    "The appearance and background image are saved to your account and are the same on every device. The original background image is saved (up to 15 MB) and replaces the theme background.",
   "背景画像を保存しています…": "Saving the background image…",
   "PNG・JPEG・WebP・GIF の画像を選んでください": "Choose a PNG, JPEG, WebP or GIF image",
-  "背景画像が大きすぎます(縮めても 2 MB を超えます)。小さい画像を選んでください": "The background image is too large (over 2 MB even after shrinking). Choose a smaller image",
+  "背景画像が大きすぎます(15 MB を超えます)。小さい画像を選んでください": "The background image is too large (over 15 MB). Choose a smaller image",
   "背景画像はありません": "No background image",
   "ファイルを書き込めませんでした(空きと、書き込みの権限を確かめてください)": "Could not write the file (check free space and write permission)",
   "ファイルを取ってこられませんでした(途中で切れました)": "Could not fetch the file (cut off partway)",

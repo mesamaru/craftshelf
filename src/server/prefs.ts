@@ -7,7 +7,7 @@ import { userPref } from "./db/schema";
 import { HttpError, requireUser } from "./guard";
 import type { Deps } from "./servers";
 
-// 背景画像の上限(画面で長い辺 1920 px までの JPEG に縮めてから送る。縮めても超えるものは断る)
+// 背景画像の上限(v02 と同じ 15 MB。画像は元の大きさで保存)
 export const PREF_LIMITS = { backgroundBytes: BACKGROUND_MAX_BYTES };
 const DATA_URL = /^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
 
@@ -25,13 +25,13 @@ export function imageType(b: Uint8Array): "jpeg" | "png" | "webp" | "gif" | null
 export function backgroundOf(data: Uint8Array) {
   const type = imageType(data);
   if (!type) throw new HttpError(400, "PNG・JPEG・WebP・GIF の画像を選んでください");
-  if (data.byteLength > PREF_LIMITS.backgroundBytes) throw new HttpError(400, `背景画像が大きすぎます(縮めても ${PREF_LIMITS.backgroundBytes / 1024 / 1024} MB を超えます)。小さい画像を選んでください`);
+  if (data.byteLength > PREF_LIMITS.backgroundBytes) throw new HttpError(400, `背景画像が大きすぎます(${PREF_LIMITS.backgroundBytes / 1024 / 1024} MB を超えます)。小さい画像を選んでください`);
   return `data:image/${type};base64,${Buffer.from(data).toString("base64")}`;
 }
 
 export function prefService(deps: Pick<Deps, "db" | "auth">) {
   const { db, auth } = deps;
-  // 見た目・背景・ウィジェットの並びを 1 回で読む(背景画像の中身(最大 2 MB)は読まず、あるかだけ)
+  // 見た目・背景・ウィジェットの並びを 1 回で読む(背景画像の中身(最大 15 MB)は読まず、あるかだけ)
   const rowOf = async (userId: string) => (await db.select({ theme: userPref.theme, at: userPref.backgroundAt, has: sql<boolean>`coalesce(${userPref.background} <> '', false)`, dash: userPref.dash, ui: userPref.ui })
     .from(userPref).where(eq(userPref.userId, userId)))[0];
   type Row = Awaited<ReturnType<typeof rowOf>>;

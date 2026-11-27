@@ -30,8 +30,8 @@ export const readServerFile = createServerFn({ method: "GET" })
   .handler(async ({ data }) => (await svc()).read(headers(), data.id, data.path));
 
 export const saveServerFile = createServerFn({ method: "POST" })
-  .validator(z.object({ id: sid, path, content: z.string().max(600_000), base: z.string().max(600_000) }))
-  .handler(async ({ data }) => (await svc()).save(headers(), data.id, data.path, data.content, data.base));
+  .validator(z.object({ id: sid, path, content: z.string().max(600_000), base: z.string().max(600_000), create: z.boolean().optional() }))
+  .handler(async ({ data }) => (await svc()).save(headers(), data.id, data.path, data.content, data.base, data.create));
 
 export const fileHistory = createServerFn({ method: "GET" })
   .validator(z.object({ id: sid, historyId: sid }))

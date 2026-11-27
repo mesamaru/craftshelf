@@ -89,6 +89,14 @@ function FileCompare() {
       {list && !opened && <FileList list={list} view={view} setView={setView} busy={busy} onOpen={(p) => { setNote(""); open(p); }} />}
       {opened && (
         <Compare opened={opened} onlyDiff={onlyDiff} setOnlyDiff={setOnlyDiff} busy={busy} note={note} onBack={() => setOpened(null)}
+          onRebase={(col) => { setNote(""); setOpened({ ...opened, servers: [opened.servers[col], ...opened.servers.filter((_, i) => i !== col)] }); }}
+          onCreate={(to, content) => run(async () => {
+            const target = opened.servers.find((s) => s.id === to)!;
+            if (!(await confirmSyntax(opened.path, content))) return;
+            await save({ data: { id: to, path: opened.path, content, base: "", create: true } });
+            setNote(`「${target.name}」に ${opened.path} を作りました。反映にはサーバーの再起動が要ります`);
+            await open(opened.path);
+          })}
           onSave={(to, content) => run(async () => {
             const target = opened.servers.find((s) => s.id === to)!;
             if (target.content === null || !(await confirmSyntax(opened.path, content))) return;
@@ -230,8 +238,9 @@ function joinLines(lines: string[], original: string) {
 
 // 並べて比べる。違う行の「←」で基準の行にし、「直す」でその場で書き換える。変えたサーバーだけ「保存」を出す。
 // 変えたことは Ctrl+Z で戻し、Ctrl+Y(Ctrl+Shift+Z)でやり直せる(続けて打った文字は 1 回で戻す。保存・開き直すと消える)
-function Compare({ opened, onlyDiff, setOnlyDiff, busy, note, onBack, onSave }:
-  { opened: Opened; onlyDiff: boolean; setOnlyDiff: (v: boolean) => void; busy: boolean; note: string; onBack: () => void; onSave: (id: string, content: string) => void }) {
+function Compare({ opened, onlyDiff, setOnlyDiff, busy, note, onBack, onSave, onCreate, onRebase }:
+  { opened: Opened; onlyDiff: boolean; setOnlyDiff: (v: boolean) => void; busy: boolean; note: string; onBack: () => void; onSave: (id: string, content: string) => void;
+    onCreate: (id: string, content: string) => void; onRebase: (col: number) => void }) {
   const [drafts, setDrafts] = useState<(string | null)[]>(() => opened.servers.map((s) => s.content));
   const [editing, setEditing] = useState<number | null>(null);
   const [past, setPast] = useState<(string | null)[][]>([]);
@@ -274,13 +283,30 @@ function Compare({ opened, onlyDiff, setOnlyDiff, busy, note, onBack, onSave }:
     return () => document.removeEventListener("keydown", key);
   });
   const changed = (col: number) => drafts[col] !== null && drafts[col] !== opened.servers[col].content;
+  const dirty = drafts.some((_, i) => changed(i));
+  // 前・次の違いへ移る(違う行の位置を順に。いまの行は印を付ける)
+  const trs = useRef(new Map<number, HTMLTableRowElement>());
+  const [at, setAt] = useState<number | null>(null);
+  const diffs = shown.filter((r) => r.diff).map((r) => r.idx);
+  const jump = (step: 1 | -1) => {
+    if (!diffs.length) return;
+    const k = at === null ? (step > 0 ? 0 : diffs.length - 1) : (diffs.indexOf(at) + step + diffs.length) % diffs.length;
+    setAt(diffs[k]);
+    trs.current.get(diffs[k])?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
   // ほかのサーバー(k)の、その行を基準の行にする: 違う → 書き換える / 無い → 入れる / そのサーバーだけ → 消す
   const take = (idx: number, k: number) => setCol(k + 1, joinLines(takeBase(lines[0], lines[k + 1], rows, idx, k), opened.servers[k + 1].content ?? ""));
   const head = (col: number) => {
     const s = opened.servers[col];
-    if (s.content === null) return null;
+    if (s.content === null) {
+      // このファイルが無いサーバーに、基準の中身で作る(読めなかったときは作らない)
+      return col > 0 && !s.error && drafts[0] !== null
+        ? <button type="button" className="link small" disabled={busy} title="このサーバーに、基準のサーバーと同じ中身でこのファイルを作る" onClick={() => onCreate(s.id, drafts[0]!)}>基準の中身で作る</button>
+        : null;
+    }
     return (
       <>
+        {col > 0 && !dirty && <button type="button" className="link small" disabled={busy} title="このサーバーを基準にして比べ直す" onClick={() => onRebase(col)}>基準にする</button>}
         <button type="button" className="link small" disabled={busy} title="このサーバーのファイルを、その場で書き換える" onClick={() => setEditing(editing === col ? null : col)}>{editing === col ? "直すのをやめる" : "直す"}</button>
         {col > 0 && drafts[0] !== null && drafts[col] !== drafts[0] && (
           <button type="button" className="link small" disabled={busy} title="このサーバーの中身を、基準のサーバーと同じ内容にする(保存するまでサーバーは変わりません)" onClick={() => setCol(col, drafts[0]!)}>基準と同じにする</button>
@@ -299,9 +325,11 @@ function Compare({ opened, onlyDiff, setOnlyDiff, busy, note, onBack, onSave }:
       <div className="bar wrap">
         <Btn sm onClick={onBack}>‹ ファイルの一覧</Btn>
         <strong className="path" translate="no">{opened.path}</strong>
-        <Info>黄色は違う行、赤は基準にあってこのサーバーに無い行、緑はこのサーバーだけにある行です。「←」で基準の行にし(緑の行は「×」で消し)、「直す」でその場で書き換えられます。「保存」を押すまでサーバーは変わりません(保存する前の中身は履歴に残ります)。変えたことは「元に戻す」(Ctrl+Z)・「やり直す」(Ctrl+Y)で戻せます。基準は、上で最初に選んだサーバーです。</Info>
+        <Info>黄色は違う行、赤は基準にあってこのサーバーに無い行、緑はこのサーバーだけにある行です。「←」で基準の行にし(緑の行は「×」で消し)、「直す」でその場で書き換えられます。「保存」を押すまでサーバーは変わりません(保存する前の中身は履歴に残ります)。変えたことは「元に戻す」(Ctrl+Z)・「やり直す」(Ctrl+Y)で戻せます。基準は、上で最初に選んだサーバーです(列の「基準にする」で替えられます)。このファイルが無いサーバーには「基準の中身で作る」で作れます。</Info>
         <span className="spacer" />
         <Chip on={onlyDiff} onClick={() => setOnlyDiff(!onlyDiff)}>違う行だけ</Chip>
+        <Btn sm disabled={!diffs.length} onClick={() => jump(-1)} title="前の違い">↑ 前の違い</Btn>
+        <Btn sm disabled={!diffs.length} onClick={() => jump(1)} title="次の違い">↓ 次の違い</Btn>
         <Btn sm disabled={busy || !past.length} onClick={undo} title="元に戻す(Ctrl+Z)">元に戻す</Btn>
         <Btn sm disabled={busy || !future.length} onClick={redo} title="やり直す(Ctrl+Y)">やり直す</Btn>
       </div>
@@ -324,7 +352,7 @@ function Compare({ opened, onlyDiff, setOnlyDiff, busy, note, onBack, onSave }:
             {base.content === null && <tr><td colSpan={opened.servers.length} className="muted">{base.error || "基準のサーバーにこのファイルがありません。基準にしたいサーバーを先に選んでください"}</td></tr>}
             {shown.length === 0 && base.content !== null && <tr><td colSpan={opened.servers.length} className="muted">違いはありません</td></tr>}
             {base.content !== null && shown.map((r) => (
-              <tr key={r.idx}>
+              <tr key={r.idx} ref={(el) => { if (el) trs.current.set(r.idx, el); else trs.current.delete(r.idx); }} className={at === r.idx ? "cur" : undefined}>
                 <td className={r.base === null ? "gap" : r.diff ? "base-diff" : ""} translate="no"><code>{r.base === null ? "" : lines[0][r.base]}</code></td>
                 {r.cells.map((c, k) => (
                   <td key={k} className={c.kind} translate="no">

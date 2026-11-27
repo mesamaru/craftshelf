@@ -147,6 +147,13 @@ describe("フォルダのサーバーのアドオンとファイル", () => {
     expect(readFileSync(join(root, "server.properties"), "utf8")).toContain("motd=ようこそ");
     expect(await code(files.read(owner, id, "../etc/passwd.txt"))).toBe(400);
   });
+
+  it("無いファイルを作れる(比較の「基準の中身で作る」)。もうあれば作らない", async () => {
+    expect(await code(files.save(owner, id, "config/new.yml", "a: 1\n", ""))).toBe(404); // create でなければ、無いファイルは保存しない
+    await files.save(owner, id, "config/new.yml", "a: 1\n", "", true);
+    expect(readFileSync(join(root, "config", "new.yml"), "utf8")).toBe("a: 1\n");
+    expect(await code(files.save(owner, id, "config/new.yml", "a: 2\n", "", true))).toBe(409);
+  });
 });
 
 describe("大きいファイル", () => {

@@ -204,24 +204,26 @@ export function fileService(deps: Deps) {
 
     /**
      * 保存する。開いたときの中身(base)と、いまのサーバーの中身が違えば保存しない(ほかの人・サーバーが書き換えていたら)。
-     * 保存する前の中身は履歴に残す(1 つのファイルにつき新しい 30 件)
+     * 保存する前の中身は履歴に残す(1 つのファイルにつき新しい 30 件)。
+     * create = 無いファイルを作る(比較で、そのファイルが無いサーバーに基準の中身で作る。もうあれば作らない)
      */
-    async save(headers: Headers, serverId: string, path: string, content: string, base: string) {
+    async save(headers: Headers, serverId: string, path: string, content: string, base: string, create = false) {
       const who = await needFiles(headers);
       const { teamId, user: me } = who;
       const p = cleanPath(path);
       if (!p || !editable(p)) throw new HttpError(400, "ここで直せるのは、テキストの設定ファイルだけです");
       if (Buffer.byteLength(content) > FILE_LIMITS.maxBytes) throw new HttpError(400, "大きすぎます");
       const target = await serverOf(deps, who, serverId);
-      const now = await readText(target, p);
-      if (now !== base) throw new HttpError(409, "開いたあとで、ファイルが書き換えられています。開き直してから直してください");
+      const now = await readText(target, p).catch((e) => { if (create && isHttpError(e) && e.status === 404) return null; throw e; });
+      if (create && now !== null) throw new HttpError(409, "このファイルは、もうあります。開き直してから比べてください");
+      if (!create && now !== base) throw new HttpError(409, "開いたあとで、ファイルが書き換えられています。開き直してから直してください");
       if (now === content) return { saved: false };
       await remote(() => target.client.writeFile(target.remoteId, p, content));
-      await db.insert(serverFileHistory).values({ id: randomUUID(), serverId, path: p, content: now, savedBy: me.id });
+      if (now !== null) await db.insert(serverFileHistory).values({ id: randomUUID(), serverId, path: p, content: now, savedBy: me.id });
       const old = await db.select({ id: serverFileHistory.id }).from(serverFileHistory)
         .where(and(eq(serverFileHistory.serverId, serverId), eq(serverFileHistory.path, p))).orderBy(desc(serverFileHistory.savedAt)).offset(FILE_LIMITS.historyPerFile);
       if (old.length) await db.delete(serverFileHistory).where(inArray(serverFileHistory.id, old.map((x) => x.id)));
-      await record({ teamId, userId: me.id, kind: "admin", action: "設定ファイルを直す", target: `${target.row.name} の ${p}` });
+      await record({ teamId, userId: me.id, kind: "admin", action: now === null ? "設定ファイルを作る" : "設定ファイルを直す", target: `${target.row.name} の ${p}` });
       return { saved: true };
     },
 

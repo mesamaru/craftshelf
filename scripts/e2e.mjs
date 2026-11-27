@@ -390,6 +390,30 @@ await step("サーバーの一覧を並べ替え・絞り込める", async () =>
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
+// ファイルの比較: 基準を替える・次の違いへ移る・無いサーバーに基準の中身で作る
+await step("ファイルの比較で基準を替え、無いサーバーに作れる", async () => {
+  if (!e2eDir) return console.log("     (フォルダのサーバーは自分用の版だけ)");
+  mkdirSync(join(e2eDir, "config"), { recursive: true });
+  writeFileSync(join(e2eDir, "config", "e2e-only.yml"), "a: 1\n");
+  await page.goto(base + "/compare/files");
+  await page.getByRole("button", { name: "E2E", exact: true }).click();
+  await page.getByRole("button", { name: "alpha", exact: true }).click();
+  await page.getByRole("button", { name: "設定ファイルを集める" }).click();
+  await page.locator(".tree-name", { hasText: "server.properties" }).click();
+  await page.getByRole("button", { name: "↓ 次の違い" }).click();
+  await page.locator(".diff-table tr.cur").waitFor();
+  await page.getByRole("button", { name: "基準にする" }).click();
+  await page.locator(".diff-table th").first().filter({ hasText: "alpha" }).waitFor(); // alpha が左(基準)に
+  await page.getByRole("button", { name: "‹ ファイルの一覧" }).click();
+  const leaf = page.locator(".tree-name", { hasText: "e2e-only.yml" });
+  if (!(await leaf.count())) await page.locator(".tree-name", { hasText: "config" }).first().click(); // 木の表示ならフォルダを開く
+  await leaf.click();
+  // 基準は E2E(最初に選んだもの)。alpha には無いので作る
+  await page.getByRole("button", { name: "基準の中身で作る" }).click();
+  await page.getByText(/に config\/e2e-only.yml を作りました/).waitFor();
+  await page.screenshot({ path: ".e2e/compare-files.png", fullPage: true });
+});
+
 // ライブラリはアドオンの管理(v02 と同じ形)。どのサーバーに入っているかは出さない
 await step("ドラッグ&ドロップの欄から jar を足すと、一覧と詳しくのシートに出る(サーバーのことは出さない)", async () => {
   await page.goto(base + "/");

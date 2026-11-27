@@ -1,0 +1,1 @@
+ALTER TABLE "addon_set" ADD COLUMN "description" text DEFAULT '' NOT NULL;

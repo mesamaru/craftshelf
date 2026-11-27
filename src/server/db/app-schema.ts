@@ -134,6 +134,8 @@ export const addonSet = pgTable(
     name: text("name").notNull(),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    // 0.04.17 から。説明(500 文字まで。v02 の sets.description)
+    description: text("description").notNull().default(""),
   },
   (t) => [index("addon_set_team_idx").on(t.teamId)],
 );

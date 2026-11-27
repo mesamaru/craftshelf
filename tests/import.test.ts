@@ -9,7 +9,7 @@ import { eq, inArray } from "drizzle-orm";
 import { signupOpen } from "~/server/auth";
 import { addonSet, addonSetItem, libraryFile, libraryItem, localServer, pteroConnection, server, serverProfile, storageTarget } from "~/server/db/schema";
 import * as schema from "~/server/db/schema";
-import { maybeImportV02, maybeImportV02AutoUpdate, maybeImportV02Backups, maybeImportV02Channels, maybeImportV02Deps, maybeImportV02Kinds, maybeImportV02Library, maybeImportV02Perms, maybeImportV02Pins, maybeImportV02Prefs, maybeImportV02Saved, maybeImportV02Schedules, maybeImportV02Shares, maybeImportV02Addresses, maybeImportV02Ui, maybeImportV02Software, type ImportReport } from "~/server/import-v02";
+import { maybeImportV02, maybeImportV02AutoUpdate, maybeImportV02Backups, maybeImportV02Channels, maybeImportV02Deps, maybeImportV02Kinds, maybeImportV02Library, maybeImportV02Perms, maybeImportV02Pins, maybeImportV02Prefs, maybeImportV02Saved, maybeImportV02Schedules, maybeImportV02Shares, maybeImportV02Addresses, maybeImportV02Ui, maybeImportV02SetDescriptions, maybeImportV02Software, type ImportReport } from "~/server/import-v02";
 import { totpCode } from "~/server/legacy";
 import { shareService } from "~/server/shares";
 import { open } from "~/server/secrets";
@@ -99,6 +99,8 @@ function makeV02(dir: string) {
       (6,'modrinth','MURABITO','村人','https://modrinth.com/datapack/murabito');
     INSERT INTO sets (name, owner_id) VALUES ('ロビー', 1);
     INSERT INTO set_items VALUES (1,1,5),(1,3,6),(1,4,2),(1,6,NULL);
+    ALTER TABLE sets ADD COLUMN description TEXT NOT NULL DEFAULT '';
+    UPDATE sets SET description='ロビーのサーバー用' WHERE id=1;
     ALTER TABLE item_sources ADD COLUMN channel TEXT NOT NULL DEFAULT '';
     UPDATE item_sources SET channel='release' WHERE item_id=3;
     INSERT INTO settings (key, value) VALUES ('stable_only', '0'), ('auto_download', '1');
@@ -360,6 +362,17 @@ describe("v02 の見た目の取り込み", () => {
     expect(of("編集者")).toMatchObject({ preset: "aurora", dim: 0, blur: 0 });
     expect(of("viewer")).toMatchObject({ preset: "standard" });
     expect(await maybeImportV02Prefs(t.db, { v02Dir, v03Dir })).toBeNull();
+    expect(fileHash(join(v02Dir, "index.db"))).toBe(v02Hash);
+  });
+});
+
+describe("v02 のセットの説明の取り込み", () => {
+  it("同じ名前のセットに説明を引き継ぐ。一度だけ", async () => {
+    const r = (await maybeImportV02SetDescriptions(t.db, { v02Dir, v03Dir }))!;
+    expect(r.sets).toEqual(["ロビー"]);
+    const [row] = await t.db.select({ d: schema.addonSet.description }).from(schema.addonSet).where(eq(schema.addonSet.name, "ロビー"));
+    expect(row.d).toBe("ロビーのサーバー用");
+    expect(await maybeImportV02SetDescriptions(t.db, { v02Dir, v03Dir })).toBeNull();
     expect(fileHash(join(v02Dir, "index.db"))).toBe(v02Hash);
   });
 });

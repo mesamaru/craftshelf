@@ -743,6 +743,30 @@ export async function maybeImportV02Channels(db: Db, opts: { v02Dir: string; v03
   }
 }
 
+// セットの説明(0.04.17 から。v02 の sets.description)。ライブラリ・セットの取り込みのあとで一度だけ(前に取り込んだパネルも、次の起動で)。
+// セットは名前で対応させる(取り込みと同じ)。v03 で説明を書いたものは上書きしない
+export const setDescReportPath = (v03Dir: string) => join(v03Dir, "import-v02-set-description.json");
+
+export async function maybeImportV02SetDescriptions(db: Db, opts: { v02Dir: string; v03Dir: string }): Promise<{ at: string; sets: string[] } | null> {
+  const dbFile = join(opts.v02Dir, "index.db");
+  if (!existsSync(dbFile) || !existsSync(libraryReportPath(opts.v03Dir)) || existsSync(setDescReportPath(opts.v03Dir))) return null;
+  const [team] = await db.select({ id: schema.organization.id }).from(schema.organization).orderBy(asc(schema.organization.createdAt)).limit(1);
+  const v02 = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    const report = { at: new Date().toISOString(), sets: [] as string[] };
+    for (const s of team && has(v02, "sets", "description") ? all(v02, "SELECT name, description FROM sets WHERE description != '' ORDER BY id") : []) {
+      const name = (str(s.name) || "セット").slice(0, 60);
+      const done = await db.update(schema.addonSet).set({ description: str(s.description).trim().slice(0, 500) })
+        .where(and(eq(schema.addonSet.teamId, team.id), eq(schema.addonSet.name, name), eq(schema.addonSet.description, ""))).returning({ id: schema.addonSet.id });
+      if (done.length) report.sets.push(name);
+    }
+    writeFileSync(setDescReportPath(opts.v03Dir), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
+    return report;
+  } finally {
+    v02.close();
+  }
+}
+
 // ライブラリの並び順(0.04.15 から。v02 の個人設定の sort)。見た目の取り込みのあとで一度だけ(前に取り込んだパネルも、次の起動で)。
 // v03 で並び順をもう決めた人は上書きしない。「更新があるもの」(upd)は v03 では覚えないので引き継がない
 export const uiReportPath = (v03Dir: string) => join(v03Dir, "import-v02-ui.json");

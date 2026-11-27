@@ -120,6 +120,7 @@ describe("セット", () => {
     expect(await sets.list(outsider)).toEqual([]);
     expect(await code(sets.apply(outsider, setId, serverId))).toBe(404);
     expect(await code(sets.rename(outsider, setId, "x"))).toBe(404);
+    expect(await code(sets.describe(outsider, setId, "x"))).toBe(404);
     expect(await code(sets.remove(outsider, setId))).toBe(404);
     await lib.addItem(outsider, PLUGIN);
     const theirs = await itemId(outsider, "LuckPerms");
@@ -133,6 +134,10 @@ describe("セット", () => {
     expect((await sets.list(owner))[0].items.map((i) => i.title)).toEqual(["Lithium", "LuckPerms"]);
     await sets.rename(owner, setId, "ロビー用");
     expect((await sets.list(owner)).map((s) => s.name)).toEqual(["ロビー用"]);
+    await sets.describe(owner, setId, `  ${"説".repeat(600)}  `);
+    expect((await sets.list(owner))[0].description).toBe("説".repeat(500)); // 500 文字まで
+    await sets.describe(owner, setId, "");
+    expect((await sets.list(owner))[0].description).toBe("");
     await sets.remove(owner, setId);
     expect(await sets.list(owner)).toEqual([]);
     expect((await lib.catalog(owner)).items.map((i) => i.title)).toEqual(["Lithium", "LuckPerms"]);

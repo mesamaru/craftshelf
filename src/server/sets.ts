@@ -14,7 +14,7 @@ import { jobService, progress } from "./jobs";
 import { bestOf } from "./addon-versions";
 
 // 無料で使える範囲
-export const SET_LIMITS = { setsPerTeam: 50, itemsPerSet: 200 };
+export const SET_LIMITS = { setsPerTeam: 50, itemsPerSet: 200, descriptionLength: 500 };
 // 自動更新を入れたサーバーを確かめる間隔
 export const AUTO_UPDATE_EVERY = 6 * 60 * 60_000;
 // 新しい版の見回り: 1 台を確かめる間隔と、1 分に確かめる台数(配布元へ問い合わせすぎないように)
@@ -253,7 +253,7 @@ export function setService(deps: Deps) {
       const bound = await db.select({ setId: serverSet.setId, id: server.id, name: server.name }).from(serverSet)
         .innerJoin(server, eq(serverSet.serverId, server.id)).where(eq(server.teamId, teamId)).orderBy(asc(server.name));
       return Promise.all(sets.map(async (s) => ({
-        id: s.id, name: s.name, items: await withOrigin(await itemsOf(s.id)),
+        id: s.id, name: s.name, description: s.description, items: await withOrigin(await itemsOf(s.id)),
         servers: bound.filter((b) => b.setId === s.id && (!scope || scope.has(b.id))).map(({ id, name }) => ({ id, name })),
       })));
     },
@@ -277,6 +277,15 @@ export function setService(deps: Deps) {
       const n = cleanName(name);
       await db.update(addonSet).set({ name: n }).where(eq(addonSet.id, id));
       await record({ teamId, userId: user.id, kind: "admin", action: "セットの名前を変える", target: `${before.name} → ${n}` });
+    },
+
+    /** 説明を書く(500 文字まで。空で消す) */
+    async describe(headers: Headers, id: string, text: string) {
+      const { teamId, user } = await requireTeam(auth, headers, { library: ["edit"] });
+      const set = await setOf(teamId, id);
+      const d = text.trim().slice(0, SET_LIMITS.descriptionLength);
+      await db.update(addonSet).set({ description: d }).where(eq(addonSet.id, id));
+      await record({ teamId, userId: user.id, kind: "admin", action: "セットの説明を変える", target: set.name });
     },
 
     /** セットを消す(ライブラリとサーバーはそのまま) */

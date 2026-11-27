@@ -24,6 +24,8 @@ export type PromptOpts = {
   cancel?: string;
   /** 長さの上限(入力欄にも付ける) */
   max?: number;
+  /** 空でも決定できる(空で消すもの) */
+  optional?: boolean;
   /** 決定のときの検査。文字(前後の空白を除いたもの)を渡し、返した文を入力欄の下にエラーとして出す(null・空なら通る) */
   validate?: (value: string) => string | null | undefined;
 };
@@ -58,7 +60,7 @@ export const dialogs = {
     const r = queue[0];
     if (r?.kind !== "prompt") return null;
     const v = text.trim();
-    const err = !v ? "入力してください" : r.max && v.length > r.max ? `${r.max} 文字までです` : r.validate?.(v);
+    const err = !v && !r.optional ? "入力してください" : r.max && v.length > r.max ? `${r.max} 文字までです` : r.validate?.(v);
     if (err) return err;
     dialogs.close(v);
     return null;

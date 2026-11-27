@@ -122,6 +122,13 @@ async function build() {
     } catch (e) {
       console.error("[v02] 見た目の設定の取り込みに失敗しました(v02 のデータはそのままです):", e);
     }
+    const { maybeImportV02SetDescriptions } = await import("./import-v02");
+    try {
+      const r = await maybeImportV02SetDescriptions(db, env);
+      if (r?.sets.length) console.log(`[v02] セットの説明を引き継ぎました: ${r.sets.join("、")}`);
+    } catch (e) {
+      console.error("[v02] セットの説明の取り込みに失敗しました(v02 のデータはそのままです):", e);
+    }
     const { maybeImportV02Ui } = await import("./import-v02");
     try {
       const r = await maybeImportV02Ui(db, env);

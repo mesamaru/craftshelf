@@ -68,6 +68,12 @@ describe("入力", () => {
     expect(await a).toBe("ok");
   });
 
+  it("optional なら空でも決定できる(空で消すもの)", async () => {
+    const a = dialogs.prompt({ title: "説明", optional: true });
+    expect(dialogs.submit("   ")).toBeNull();
+    expect(await a).toBe("");
+  });
+
   it("確認のダイアログに submit しても何も起きない", () => {
     void dialogs.confirm({ message: "x" });
     expect(dialogs.submit("a")).toBeNull();

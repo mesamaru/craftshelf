@@ -13,6 +13,8 @@ services:
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET を設定してください}
       DATABASE_URL: postgres://craftshelf:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD を設定してください}@postgres:5432/craftshelf
       CLIENT_IP_HEADER: cf-connecting-ip
+      # 大きい一時ファイルは、メモリ(/tmp の tmpfs)でなくディスクのボリュームに置く
+      TMPDIR: /var/tmp/craftshelf
       # メール(メールアドレスの確認・パスワードの再設定・招待)。両方あるときだけ送る
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       SMTP_URL: ${SMTP_URL:-}
@@ -21,6 +23,7 @@ services:
       postgres: { condition: service_healthy }
     read_only: true
     tmpfs: [/tmp]
+    volumes: [apptmp:/var/tmp/craftshelf]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     networks: [front, back]
@@ -75,6 +78,7 @@ services:
 
 volumes:
   pgdata:
+  apptmp:
   # NAS を使うときは docker-compose.nas-smb.yml か docker-compose.nas-nfs.yml を重ねる(README を参照)
   backup-nas:
 

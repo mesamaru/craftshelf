@@ -22,6 +22,9 @@ COPY VERSION ./
 COPY packaging/launcher.mjs ./
 COPY docker/start.sh /usr/local/bin/craftshelf-start
 VOLUME /data
+# サービス版の一時ファイル(代わりに送るときの最大 300 MB など)の置き場所。docker-compose.service.yml がボリュームをつなぎ、TMPDIR にする
+# (/tmp はメモリの tmpfs なので大きいファイルを置かない)。node ユーザーでも書けるよう、だれでも書けて他人のものは消せない形にする
+RUN mkdir -m 1777 /var/tmp/craftshelf
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD wget -qO- "http://127.0.0.1:${PORT}/api/health" >/dev/null || exit 1

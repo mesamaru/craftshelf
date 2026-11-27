@@ -605,6 +605,14 @@ export function setService(deps: Deps) {
 
     summary,
 
+    /** 入れ替える・外すときに、プラグインの設定フォルダを退避するか(編集者以上。v02 の backup_config) */
+    async setBackupConfig(headers: Headers, serverId: string, on: boolean) {
+      const who = await requireTeam(auth, headers, { library: ["edit"] });
+      const { row } = await serverOf(deps, who, serverId);
+      await db.update(server).set({ backupConfig: on }).where(eq(server.id, row.id));
+      await record({ teamId: who.teamId, userId: who.user.id, kind: "admin", action: on ? "設定フォルダを退避する" : "設定フォルダを退避しない", target: row.name });
+    },
+
     /** 自動更新を入れる・やめる(編集者以上): 入れたサーバーは 6 時間ごとに、新しい版があれば入れる */
     async setAutoUpdate(headers: Headers, serverId: string, on: boolean) {
       const who = await requireTeam(auth, headers, { library: ["edit"] });

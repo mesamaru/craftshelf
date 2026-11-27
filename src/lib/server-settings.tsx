@@ -4,7 +4,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { setProfile } from "./library-api";
 import { localSettings, listServers, removeServer, renameServer, serverAssignments, moveLocalServer, setLocalSettings, setPingAddress, setServerAssignment, setStageTargets, testRcon } from "./servers-api";
-import { copyServer, setAutoUpdate } from "./sets-api";
+import { copyServer, setAutoUpdate, setBackupConfig } from "./sets-api";
 import { detectSoftware, installSoftware, rollbackSoftware, setSoftware, softwareBuilds, softwareInfo, updateSoftware } from "./software-api";
 import { SOFTWARE, SOFTWARE_IDS } from "./software";
 import { PLATFORMS, PLATFORM_IDS } from "./platforms";
@@ -20,7 +20,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "うまくい�
 export type SettingKey = "name" | "address" | "software" | "schedule" | "control" | "members" | "profile" | "promote";
 export type SoftInfo = Awaited<ReturnType<typeof softwareInfo>>;
 export type Perms = { update: boolean; edit: boolean; admin: boolean; remove: boolean };
-type Detail = { id: string; name: string; kind: string; profile: { platform: string; mcVersion: string | null } | null; autoUpdate: boolean; pingAddress: string;
+type Detail = { id: string; name: string; kind: string; profile: { platform: string; mcVersion: string | null } | null; autoUpdate: boolean; backupConfig: boolean; pingAddress: string;
   stageTargets: { id: string; name: string }[]; stagedFrom: { id: string; name: string }[] };
 
 export const DAY_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
@@ -39,6 +39,7 @@ export function SettingsRows({ server, perms, soft, version, onOpen }: { server:
   const loadMembers = useServerFn(serverAssignments);
   const loadServers = useServerFn(listServers);
   const setAuto = useServerFn(setAutoUpdate);
+  const setBackup = useServerFn(setBackupConfig);
   const remove = useServerFn(removeServer);
   const [schedule, setSchedule] = useState<Awaited<ReturnType<typeof getServerSchedule>> | null>(null);
   const [control, setControl] = useState("");
@@ -94,6 +95,13 @@ export function SettingsRows({ server, perms, soft, version, onOpen }: { server:
               }} />
           </label>
         ) : <div className="row"><span className="mid"><span className="ttl">自動更新</span></span><span className="trail">{server.autoUpdate ? "オン" : "オフ"}</span></div>)}
+        {p && PLATFORMS[p.platform as keyof typeof PLATFORMS]?.type === "plugin" && perms.edit && (
+          <label className="row">
+            <span className="mid"><span className="ttl">設定フォルダを退避する</span><span className="sub">プラグインを入れ替える・外すとき、設定フォルダを残して元に戻せるようにする</span></span>
+            <input type="checkbox" className="switch" checked={server.backupConfig} disabled={busy} aria-label="設定フォルダを退避する"
+              onChange={(e) => { const on = e.target.checked; run(async () => { await setBackup({ data: { serverId: server.id, on } }); await router.invalidate(); }); }} />
+          </label>
+        )}
         {p && schedule && (perms.update || schedule.mode !== "off") && row("schedule", "更新の予約", scheduleText(schedule))}
         {local && row("control", "起動・停止・RCON", CONTROL_LABEL[control] ?? "確かめています…")}
         {perms.admin && members !== null && row("members", "割り当てるメンバー", `${members} 人`)}

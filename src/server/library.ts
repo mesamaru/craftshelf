@@ -407,7 +407,7 @@ export function modTools(deps: Deps) {
    * 退避できないとき(Mod・フォルダが無い・大きすぎる・読めない)は "" を返し、入れ替える・外すはそのまま続ける
    */
   async function saveConfig(target: Target, p: Profile, jar: string) {
-    if (p.kind || PLATFORMS[p.platform].type !== "plugin") return "";
+    if (p.kind || PLATFORMS[p.platform].type !== "plugin" || !target.row.backupConfig) return ""; // サーバーの設定で退避しないものは退避しない
     const dir = PLATFORMS[p.platform].dir;
     try {
       const name = analyzeJar(await target.client.readBytes(target.remoteId, `${dir}/${jar}`, IDENTIFY_BYTES), jar).name.toLowerCase();
@@ -1352,7 +1352,7 @@ export function libraryService(deps: Deps) {
       const team = (await db.select({ id: server.id, name: server.name, stage: server.stageTargets }).from(server).where(eq(server.teamId, teamId))).filter((s) => !scope || scope.has(s.id));
       const stageTargets = team.filter((s) => ids(row.stageTargets).includes(s.id)).map(({ id, name }) => ({ id, name }));
       const stagedFrom = team.filter((s) => ids(s.stage).includes(row.id)).map(({ id, name }) => ({ id, name }));
-      return { id: row.id, name: row.name, kind: row.kind, profile: await profileOf(row.id), sources: await sourcesOf(teamId), autoUpdate: row.autoUpdate, pingAddress: row.pingAddress, stageTargets, stagedFrom };
+      return { id: row.id, name: row.name, kind: row.kind, profile: await profileOf(row.id), sources: await sourcesOf(teamId), autoUpdate: row.autoUpdate, backupConfig: row.backupConfig, pingAddress: row.pingAddress, stageTargets, stagedFrom };
     },
 
     /** サーバーの種類(paper・fabric など)とバージョンを決める */

@@ -56,6 +56,10 @@ export const copyServer = createServerFn({ method: "POST" })
   .validator(z.object({ from: sid, to: z.array(sid).min(1).max(50), mode: z.enum(["update", "add", "mirror"]) }))
   .handler(async ({ data }) => (await svc()).copy(headers(), data.from, data.to, data.mode));
 
+export const setBackupConfig = createServerFn({ method: "POST" })
+  .validator(z.object({ serverId: z.string().min(1).max(64), on: z.boolean() }))
+  .handler(async ({ data }) => (await svc()).setBackupConfig(headers(), data.serverId, data.on));
+
 export const setAutoUpdate = createServerFn({ method: "POST" })
   .validator(z.object({ serverId: sid, on: z.boolean() }))
   .handler(async ({ data }) => (await svc()).setAutoUpdate(headers(), data.serverId, data.on));

@@ -9,7 +9,7 @@ import { eq, inArray } from "drizzle-orm";
 import { signupOpen } from "~/server/auth";
 import { addonSet, addonSetItem, libraryFile, libraryItem, localServer, pteroConnection, server, serverProfile, storageTarget } from "~/server/db/schema";
 import * as schema from "~/server/db/schema";
-import { maybeImportV02, maybeImportV02AutoUpdate, maybeImportV02Backups, maybeImportV02Channels, maybeImportV02Deps, maybeImportV02Kinds, maybeImportV02Library, maybeImportV02Perms, maybeImportV02Pins, maybeImportV02Prefs, maybeImportV02Saved, maybeImportV02Schedules, maybeImportV02Shares, maybeImportV02Addresses, maybeImportV02Stages, maybeImportV02Ui, maybeImportV02SetDescriptions, maybeImportV02Notes, maybeImportV02Software, type ImportReport } from "~/server/import-v02";
+import { maybeImportV02, maybeImportV02AutoUpdate, maybeImportV02Backups, maybeImportV02Channels, maybeImportV02Deps, maybeImportV02Kinds, maybeImportV02Library, maybeImportV02Perms, maybeImportV02Pins, maybeImportV02Prefs, maybeImportV02Saved, maybeImportV02Schedules, maybeImportV02Shares, maybeImportV02Addresses, maybeImportV02Stages, maybeImportV02BackupConfig, maybeImportV02Ui, maybeImportV02SetDescriptions, maybeImportV02Notes, maybeImportV02Software, type ImportReport } from "~/server/import-v02";
 import { totpCode } from "~/server/legacy";
 import { shareService } from "~/server/shares";
 import { open } from "~/server/secrets";
@@ -76,6 +76,8 @@ function makeV02(dir: string) {
   d.exec("UPDATE servers SET address='mc.example.com:25570' WHERE identifier='abcd1234'");
   d.exec("UPDATE servers SET address='not a host' WHERE identifier='local-1'");
   d.exec("ALTER TABLE servers ADD COLUMN stage_targets TEXT NOT NULL DEFAULT '[]'"); // 検証用サーバーの反映先
+  d.exec("ALTER TABLE servers ADD COLUMN backup_config INTEGER NOT NULL DEFAULT 1");
+  d.exec("UPDATE servers SET backup_config=0 WHERE identifier='local-1'");
   d.exec("UPDATE servers SET stage_targets=(SELECT '[' || id || ']' FROM servers WHERE identifier='local-1') WHERE identifier='abcd1234'");
   set.run("backup_target_id", "1");
   set.run("backup_keep", "7");
@@ -350,6 +352,14 @@ describe("v02 の検証用サーバーの反映先の取り込み", () => {
     const home = rows.find((x) => x.name === "家のサーバー")!;
     expect(JSON.parse(rows.find((x) => x.name === "サバイバル")!.st)).toEqual([home.id]);
     expect(await maybeImportV02Stages(t.db, { v02Dir, v03Dir, dataDir: v03Dir })).toBeNull();
+  });
+
+  it("設定フォルダを退避しないサーバーを引き継ぐ。一度だけ", async () => {
+    expect((await maybeImportV02BackupConfig(t.db, { v02Dir, v03Dir, dataDir: v03Dir }))!.servers).toEqual(["家のサーバー"]);
+    const rows = await t.db.select({ name: server.name, b: server.backupConfig }).from(server);
+    expect(rows.find((x) => x.name === "家のサーバー")?.b).toBe(false);
+    expect(rows.find((x) => x.name === "サバイバル")?.b).toBe(true);
+    expect(await maybeImportV02BackupConfig(t.db, { v02Dir, v03Dir, dataDir: v03Dir })).toBeNull();
   });
 });
 

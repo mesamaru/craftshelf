@@ -1,0 +1,1 @@
+ALTER TABLE "server" ADD COLUMN "backup_config" boolean DEFAULT true NOT NULL;

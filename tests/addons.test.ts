@@ -156,6 +156,15 @@ describe("設定フォルダの退避", () => {
     expect(existsSync(join(rootA, "plugins", ".craftshelf-config"))).toBe(true);
     expect((await lib.installed(owner, A)).items.map((i) => i.filename)).toEqual(["LuckPerms-5.4.0.jar", "Other-1.0.jar"]);
   });
+
+  it("サーバーの設定で「退避しない」にしたら退避しない(編集者以上)", async () => {
+    expect(await code(sets.setBackupConfig(viewer, A, false))).toBe(403);
+    await sets.setBackupConfig(owner, A, false);
+    await lib.remove(owner, A, "LuckPerms-5.4.0.jar");
+    expect((await lib.changes(owner, A))[0]).toMatchObject({ action: "外す", config: false });
+    await lib.undo(owner, A, (await lib.changes(owner, A))[0].id);
+    await sets.setBackupConfig(owner, A, true);
+  });
 });
 
 describe("ほかのサーバーにそろえる(検証用から本番へ反映)", () => {

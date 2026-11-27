@@ -41,6 +41,8 @@ export const server = pgTable(
     pingAddress: text("ping_address").notNull().default(""),
     // 検証用サーバーから構成を反映する先(0.04.29 から。サーバーの ID の JSON の配列。v02 の stage_targets)
     stageTargets: text("stage_targets").notNull().default("[]"),
+    // 入れ替える・外すときにプラグインの設定フォルダを退避するか(0.04.30 から。v02 の backup_config)
+    backupConfig: boolean("backup_config").notNull().default(true),
   },
   (t) => [
     index("server_team_idx").on(t.teamId),

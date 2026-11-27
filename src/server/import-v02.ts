@@ -689,6 +689,27 @@ export async function maybeImportV02Schedules(db: Db, opts: { v02Dir: string; v0
   }
 }
 
+// 設定フォルダを退避しない(0.04.30 から。v02 の servers.backup_config = 0)。検証用サーバーの反映先の取り込みのあとで一度だけ
+export const backupConfigReportPath = (v03Dir: string) => join(v03Dir, "import-v02-backup-config.json");
+
+export async function maybeImportV02BackupConfig(db: Db, opts: { v02Dir: string; v03Dir: string; dataDir?: string }): Promise<{ at: string; servers: string[] } | null> {
+  const dbFile = join(opts.v02Dir, "index.db");
+  if (!existsSync(dbFile) || !existsSync(stageReportPath(opts.v03Dir)) || existsSync(backupConfigReportPath(opts.v03Dir))) return null;
+  const v02 = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    const report = { at: new Date().toISOString(), servers: [] as string[] };
+    for (const s of has(v02, "servers", "backup_config") ? all(v02, "SELECT * FROM servers WHERE backup_config = 0 ORDER BY id") : []) {
+      const ids = await v03ServerIds(db, s, opts);
+      for (const serverId of ids) await db.update(schema.server).set({ backupConfig: false }).where(eq(schema.server.id, serverId));
+      if (ids.length) report.servers.push(str(s.name));
+    }
+    writeFileSync(backupConfigReportPath(opts.v03Dir), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
+    return report;
+  } finally {
+    v02.close();
+  }
+}
+
 // 検証用サーバーの反映先(0.04.29 から。v02 の servers.stage_targets = v02 のサーバーの番号の並び)。問い合わせのアドレスの取り込みのあとで一度だけ。
 // v03 で決め直したもの(空でないもの)は変えない
 export const stageReportPath = (v03Dir: string) => join(v03Dir, "import-v02-stage.json");

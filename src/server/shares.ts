@@ -2,7 +2,7 @@
 // リンクのトークンはハッシュだけを保存し、期限を過ぎたものは渡さない
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, max, or, sql } from "drizzle-orm";
-import { addonSet, auditLog, installedMod, libraryFile, libraryItem, member, server, shareLink, storageTarget, user } from "./db/schema";
+import { addonSet, auditLog, installedMod, libraryFile, libraryItem, member, memberServer, memberServerLimit, server, shareLink, storageTarget, user } from "./db/schema";
 import { eventService } from "./events";
 import { HttpError, holds, requireTeam } from "./guard";
 import type { Deps } from "./servers";
@@ -134,7 +134,7 @@ export function shareService(deps: Deps) {
 
     /**
      * ユーザーごとの利用状況(v02 の「ユーザーごとの利用状況」。usage から呼ぶ。チームの中のものだけを数える):
-     * 登録したもの(種類ごと)・アップロードした版と容量・作ったセット・共有リンク・操作の数(すべて・30 日)・最後の操作
+     * 登録したもの(種類ごと)・アップロードした版と容量・作ったセット・共有リンク・使えるサーバー・最後のログイン・操作の数(すべて・30 日)・最後の操作
      */
     async perUser(teamId: string, now = new Date()) {
       const people = await db.select({ id: user.id, name: user.name, email: user.email, role: member.role }).from(member)
@@ -148,6 +148,12 @@ export function shareService(deps: Deps) {
       const since = new Date(now.getTime() - 30 * 24 * 3600_000);
       const acts = await db.select({ by: auditLog.userId, n: count(), recent: sql<number>`count(*) filter (where ${gt(auditLog.at, since)})`, last: max(auditLog.at) })
         .from(auditLog).where(eq(auditLog.teamId, teamId)).groupBy(auditLog.userId);
+      const logins = await db.select({ by: auditLog.userId, last: max(auditLog.at) }).from(auditLog)
+        .where(and(eq(auditLog.teamId, teamId), eq(auditLog.action, "ログイン"))).groupBy(auditLog.userId);
+      const [{ n: allServers }] = await db.select({ n: count() }).from(server).where(eq(server.teamId, teamId));
+      const assigned = await db.select({ by: memberServer.userId, n: count() }).from(memberServer)
+        .where(eq(memberServer.teamId, teamId)).groupBy(memberServer.userId);
+      const restricted = new Set((await db.select({ id: memberServerLimit.userId }).from(memberServerLimit).where(eq(memberServerLimit.teamId, teamId))).map((r) => r.id));
       return people.map((u) => {
         const f = files.find((x) => x.by === u.id);
         const a = acts.find((x) => x.by === u.id);
@@ -156,6 +162,8 @@ export function shareService(deps: Deps) {
           id: u.id, name: u.name, email: u.email, role: u.role,
           items: mine.reduce((n, x) => n + x.n, 0), types: Object.fromEntries(mine.map((x) => [x.type, x.n])),
           files: f?.n ?? 0, bytes: Number(f?.bytes ?? 0), sets: sets.find((x) => x.by === u.id)?.n ?? 0, shareLinks: links.find((x) => x.by === u.id)?.n ?? 0,
+          servers: restricted.has(u.id) ? assigned.find((x) => x.by === u.id)?.n ?? 0 : allServers,
+          lastLoginAt: logins.find((x) => x.by === u.id)?.last?.toISOString() ?? null,
           actions: a?.n ?? 0, recentActions: Number(a?.recent ?? 0), lastActionAt: a?.last ? new Date(a.last).toISOString() : null,
         };
       });

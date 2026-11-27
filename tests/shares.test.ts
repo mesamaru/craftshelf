@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { shareLink } from "~/server/db/schema";
+import { memberServer, memberServerLimit, server, shareLink } from "~/server/db/schema";
 import { HttpError } from "~/server/guard";
 import { readZipTexts } from "~/server/jar";
 import { libraryService } from "~/server/library";
@@ -123,6 +123,12 @@ describe("利用状況", () => {
   });
 
   it("ユーザーごとに、登録・アップロード・共有リンク・操作の数を出す(このチームの中だけ)", async () => {
+    const teamId = (await t.auth.api.getSession({ headers: owner }))!.session.activeOrganizationId!;
+    await t.call("/sign-in/email", { email: "owner@example.com", password: "correct horse battery" });
+    await t.db.insert(server).values({ id: "usage-server", teamId, kind: "ptero", name: "利用状況のサーバー" });
+    const viewerId = (await t.auth.api.getSession({ headers: viewer }))!.user.id;
+    await t.db.insert(memberServerLimit).values({ teamId, userId: viewerId });
+    await t.db.insert(memberServer).values({ teamId, userId: viewerId, serverId: "usage-server" });
     const u = await shares.usage(owner);
     const me = u.users.find((x) => x.email === "owner@example.com")!;
     expect(me).toMatchObject({ role: "owner", items: 2, types: { plugin: 2 }, files: 2, sets: 0 });
@@ -130,9 +136,11 @@ describe("利用状況", () => {
     expect(me.actions).toBeGreaterThan(0);
     expect(me.recentActions).toBe(me.actions);
     expect(me.lastActionAt).not.toBeNull();
+    expect(me.lastLoginAt).not.toBeNull();
+    expect(me.servers).toBe(1);
     const ed = u.users.find((x) => x.email === "editor@example.com")!;
-    expect([ed.items, ed.files, ed.shareLinks]).toEqual([0, 0, 2]);
-    expect(u.users.find((x) => x.email === "viewer@example.com")).toMatchObject({ actions: 0, lastActionAt: null });
+    expect([ed.items, ed.files, ed.shareLinks, ed.servers]).toEqual([0, 0, 2, 1]);
+    expect(u.users.find((x) => x.email === "viewer@example.com")).toMatchObject({ actions: 0, lastActionAt: null, servers: 1 });
     // 30 日より前の操作は「30 日で」に数えない
     const later = await shares.perUser((await t.db.select().from(shareLink))[0].teamId, new Date(Date.now() + 40 * 24 * 3600_000));
     expect(later.find((x) => x.email === "owner@example.com")!.recentActions).toBe(0);

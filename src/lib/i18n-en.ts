@@ -1783,8 +1783,8 @@ export const EN: Record<string, string> = {
   // 03.55.00: メンバーごとの利用状況
   "メンバーごと": "Per member",
   " · 操作はまだありません": " · No actions yet",
-  "メンバーごとの数は、このチームの中で、その人が登録・アップロード・作成したものと、操作の記録に残った操作の数です。予約・自動更新で動いたものは数えません。":
-    "Per-user numbers are what each person added, uploaded or created in this team, and the actions recorded in the activity log. Scheduled runs and auto updates are not counted.",
+  "使えるサーバーは、割り当てがある人には割り当てた台数、それ以外の人にはチームの全台数です。最後にログインした時刻は、操作の記録に残っている成功したログインです。ほかの数は、このチームで登録・アップロード・作成したものと、操作の記録に残った操作の数です。予約・自動更新で動いたものは数えません。":
+    "Available servers are the assigned count for people with assignments, or all team servers otherwise. Last login is the latest successful login in the activity log. Other numbers are items added, uploaded or created in this team and actions recorded in its activity log. Scheduled runs and auto updates are not counted.",
   // 03.55.00: セットの前提・種類での絞り込み
   "種類で絞り込む": "Filter by type",
   "すべて": "All",
@@ -2035,6 +2035,9 @@ export const EN: Record<string, string> = {
   "種類順": "By type",
   "グループ分け": "Group",
   "列幅を調整": "Resize column",
+  "利用できるサーバー": "Available servers",
+  "最後にログイン": "Last login",
+  "ログイン記録なし": "No login record",
 };
 /** 1 文字だけのもの(曜日など)。文全体が一致したときだけ置き換える */
 export const EN_WHOLE: Record<string, string> = {

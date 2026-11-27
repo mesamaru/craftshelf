@@ -21,6 +21,8 @@ import { listSets, toggleSetItem } from "~/lib/sets-api";
 import { ActionBar, Btn, Chip, Icon, Info, Menu, Sheet, fmtSize } from "~/lib/ui";
 import { SupportBadge, VersionChooser, type VRow, confirmUnsupported } from "~/lib/version-picker";
 import { pageTitle } from "~/lib/titles";
+import { saveMyUi } from "~/lib/prefs-api";
+import { forgetShared } from "~/lib/shared";
 import { itemSub } from "~/lib/item-sub";
 import { confirmDialog, promptDialog } from "~/lib/dialog-queue";
 
@@ -94,7 +96,14 @@ function Library() {
 
   const edit = can({ library: ["edit"] });
   const admin = can({ member: ["update"] });
-  const [f, setF] = useState<Filter>(() => ({ ...NO_FILTER, type: search.type ?? "", nomc: search.f === "nomc" }));
+  // 並び順はアカウントに覚える(v02 と同じ)
+  const [f, setF] = useState<Filter>(() => ({ ...NO_FILTER, sort: user.ui?.libSort ?? NO_FILTER.sort, type: search.type ?? "", nomc: search.f === "nomc" }));
+  const saveUi = useServerFn(saveMyUi);
+  const sortBy = (v: Sort) => {
+    if (v === "old") return checkOld({ sort: "old" });
+    set({ sort: v });
+    saveUi({ data: { libSort: v } }).then(() => forgetShared("app-state"), () => {}); // 覚えられなくても並べ替えは効く
+  };
   const set = (p: Partial<Filter>) => setF((x) => ({ ...x, ...p }));
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -166,7 +175,7 @@ function Library() {
         </div>
       )}
 
-      {cat && cat.items.length > 0 && <Toolbar cat={cat} f={f} set={set} edit={edit} selecting={selecting} onSort={(v) => (v === "old" ? checkOld({ sort: "old" }) : set({ sort: v }))} onSelect={() => (selecting ? stopSelecting() : setSelecting(true))} />}
+      {cat && cat.items.length > 0 && <Toolbar cat={cat} f={f} set={set} edit={edit} selecting={selecting} onSort={sortBy} onSelect={() => (selecting ? stopSelecting() : setSelecting(true))} />}
       {error && <p className="error" role="alert">{error}</p>}
 
       <section className="group items">

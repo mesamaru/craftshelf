@@ -122,6 +122,13 @@ async function build() {
     } catch (e) {
       console.error("[v02] 見た目の設定の取り込みに失敗しました(v02 のデータはそのままです):", e);
     }
+    const { maybeImportV02Ui } = await import("./import-v02");
+    try {
+      const r = await maybeImportV02Ui(db, env);
+      if (r?.users.length) console.log(`[v02] ライブラリの並び順を引き継ぎました: ${r.users.join("、")}`);
+    } catch (e) {
+      console.error("[v02] ライブラリの並び順の取り込みに失敗しました(v02 のデータはそのままです):", e);
+    }
     const { maybeImportV02Backgrounds } = await import("./import-v02");
     try {
       const r = await maybeImportV02Backgrounds(db, env);

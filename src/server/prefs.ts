@@ -1,6 +1,7 @@
 // 個人の設定(アカウントごと。どの端末でも同じ): 見た目と背景画像(03.63.00 から。前はブラウザごとに置いていた)と、ホームのウィジェットの並び(03.69.00 から)
 import { eq, sql } from "drizzle-orm";
 import { type DashLayout, cleanDash } from "~/lib/dash";
+import { type UiPrefs, cleanUi } from "~/lib/ui-prefs";
 import { BACKGROUND_MAX_BYTES, BACKGROUND_URL, type SavedTheme, cleanTheme } from "~/lib/theme";
 import { userPref } from "./db/schema";
 import { HttpError, requireUser } from "./guard";
@@ -31,7 +32,7 @@ export function backgroundOf(data: Uint8Array) {
 export function prefService(deps: Pick<Deps, "db" | "auth">) {
   const { db, auth } = deps;
   // 見た目・背景・ウィジェットの並びを 1 回で読む(背景画像の中身(最大 2 MB)は読まず、あるかだけ)
-  const rowOf = async (userId: string) => (await db.select({ theme: userPref.theme, at: userPref.backgroundAt, has: sql<boolean>`coalesce(${userPref.background} <> '', false)`, dash: userPref.dash })
+  const rowOf = async (userId: string) => (await db.select({ theme: userPref.theme, at: userPref.backgroundAt, has: sql<boolean>`coalesce(${userPref.background} <> '', false)`, dash: userPref.dash, ui: userPref.ui })
     .from(userPref).where(eq(userPref.userId, userId)))[0];
   type Row = Awaited<ReturnType<typeof rowOf>>;
   const themeOf = (r: Row): SavedTheme | null => {
@@ -51,6 +52,13 @@ export function prefService(deps: Pick<Deps, "db" | "auth">) {
       return null;
     }
   };
+  const uiOf = (r: Row): UiPrefs => {
+    try {
+      return r?.ui ? cleanUi(JSON.parse(r.ui)) : {};
+    } catch {
+      return {};
+    }
+  };
   const session = async (headers: Headers) => {
     const s = await requireUser(auth, headers);
     if (s.apiKey) throw new HttpError(403, "見た目は、ログインしてから変えてください");
@@ -66,7 +74,7 @@ export function prefService(deps: Pick<Deps, "db" | "auth">) {
     /** 見た目・背景画像の場所・ホームのウィジェットの並びを、まとめて 1 回で(getAppState 用。個別に読むのと同じ値) */
     async appState(userId: string) {
       const r = await rowOf(userId);
-      return { theme: themeOf(r), dash: dashOf(r), background: bgOf(r) };
+      return { theme: themeOf(r), dash: dashOf(r), background: bgOf(r), ui: uiOf(r) };
     },
 
     /**
@@ -91,6 +99,15 @@ export function prefService(deps: Pick<Deps, "db" | "auth">) {
     },
 
     /** ホームのウィジェットの並びを保存する(ログインしている本人だけ。知らないもの・長すぎるものは落として、そろえた形を返す) */
+    /** 画面の小さな設定を足して保存する(渡した項目だけ変える) */
+    async setUi(headers: Headers, patch: unknown): Promise<UiPrefs> {
+      const s = await session(headers);
+      const ui = { ...uiOf(await rowOf(s.user.id)), ...cleanUi(patch) };
+      const values = { userId: s.user.id, ui: JSON.stringify(ui), updatedAt: new Date() };
+      await db.insert(userPref).values(values).onConflictDoUpdate({ target: userPref.userId, set: values });
+      return ui;
+    },
+
     async setDash(headers: Headers, layout: unknown): Promise<DashLayout> {
       const s = await session(headers);
       const dash = cleanDash(layout);

@@ -15,8 +15,8 @@ export const getAppState = createServerFn({ method: "GET" }).handler(async () =>
   // v02 の二段階認証のまま(v03 で設定し直していない)か
   const legacy = !s.user.twoFactorEnabled && (await db.select({ id: legacyTotp.userId }).from(legacyTotp).where(eq(legacyTotp.userId, s.user.id))).length > 0;
   const { id, name, email, twoFactorEnabled, displayUsername, username } = s.user;
-  const { theme, dash, background } = await prefs.appState(id);
-  return { user: { id, name, email, username: displayUsername || username || null, twoFactorEnabled: !!twoFactorEnabled, legacyTotp: legacy, theme, dash, background }, app };
+  const { theme, dash, background, ui } = await prefs.appState(id);
+  return { user: { id, name, email, username: displayUsername || username || null, twoFactorEnabled: !!twoFactorEnabled, legacyTotp: legacy, theme, dash, background, ui }, app };
 });
 
 /** 画面を移るたびに読み直さない(ブラウザでは 30 秒覚える。ログイン・ログアウト・チームの切り替え・設定の変更などの書き込みや「読み直す」で捨てる) */

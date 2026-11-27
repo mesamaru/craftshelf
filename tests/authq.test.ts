@@ -74,12 +74,12 @@ describe("認証の問い合わせ回数(1 回の呼び出しで認証を繰り�
     expect(n).toBeLessThanOrEqual(4); // 前は 5 回
   });
 
-  it("見た目・背景・ウィジェットの並びは 1 回で読み、個別に読んだ値と同じ", async () => {
+  it("見た目・背景・ウィジェットの並び・画面の小さな設定は 1 回で読み、個別に読んだ値と同じ", async () => {
     const prefs = prefService(w.deps);
     const owner = (await w.t.auth.api.getSession({ headers: w.owner }))!.user.id;
     const { n, r } = await count(() => prefs.appState(owner));
     expect(n).toBe(1);
-    expect(r).toEqual({ theme: await prefs.theme(owner), dash: await prefs.dash(owner), background: await prefs.backgroundUrl(owner) });
+    expect(r).toEqual({ theme: await prefs.theme(owner), dash: await prefs.dash(owner), background: await prefs.backgroundUrl(owner), ui: {} });
   });
 });
 

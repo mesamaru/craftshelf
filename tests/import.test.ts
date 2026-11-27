@@ -9,7 +9,7 @@ import { eq, inArray } from "drizzle-orm";
 import { signupOpen } from "~/server/auth";
 import { addonSet, addonSetItem, libraryFile, libraryItem, localServer, pteroConnection, server, serverProfile, storageTarget } from "~/server/db/schema";
 import * as schema from "~/server/db/schema";
-import { maybeImportV02, maybeImportV02AutoUpdate, maybeImportV02Backups, maybeImportV02Channels, maybeImportV02Deps, maybeImportV02Kinds, maybeImportV02Library, maybeImportV02Perms, maybeImportV02Pins, maybeImportV02Prefs, maybeImportV02Saved, maybeImportV02Schedules, maybeImportV02Shares, maybeImportV02Addresses, maybeImportV02Software, type ImportReport } from "~/server/import-v02";
+import { maybeImportV02, maybeImportV02AutoUpdate, maybeImportV02Backups, maybeImportV02Channels, maybeImportV02Deps, maybeImportV02Kinds, maybeImportV02Library, maybeImportV02Perms, maybeImportV02Pins, maybeImportV02Prefs, maybeImportV02Saved, maybeImportV02Schedules, maybeImportV02Shares, maybeImportV02Addresses, maybeImportV02Ui, maybeImportV02Software, type ImportReport } from "~/server/import-v02";
 import { totpCode } from "~/server/legacy";
 import { shareService } from "~/server/shares";
 import { open } from "~/server/secrets";
@@ -46,8 +46,8 @@ function makeV02(dir: string) {
   user.run("Owner", V02.scrypt, "admin", "2025-01-02T03:04:05Z", "[]", "", 0);
   user.run("編集者", V02.pbkdf2, "editor", "2025-02-01T00:00:00Z", "[\"storage\"]", TOTP, 1);
   user.run("viewer", V02.scrypt, "viewer", "2025-03-01T00:00:00Z", "[]", "", 0);
-  d.prepare("UPDATE users SET prefs=? WHERE username='Owner'").run(JSON.stringify({ theme: "nether", bg_dim: 30, bg_blur: 8, skin: "glass" }));
-  d.prepare("UPDATE users SET prefs=? WHERE username='viewer'").run(JSON.stringify({ theme: "mint" }));
+  d.prepare("UPDATE users SET prefs=? WHERE username='Owner'").run(JSON.stringify({ theme: "nether", bg_dim: 30, bg_blur: 8, skin: "glass", sort: "added:-1" }));
+  d.prepare("UPDATE users SET prefs=? WHERE username='viewer'").run(JSON.stringify({ theme: "mint", sort: "upd:1" }));
   d.exec("ALTER TABLE users ADD COLUMN ptero_servers TEXT");
   d.prepare("UPDATE users SET ptero_servers=? WHERE username='viewer'").run(JSON.stringify(["abcd1234"])); // v02.23 の割り当て
   const set = d.prepare("INSERT INTO settings (key, value) VALUES (?,?)");
@@ -360,6 +360,18 @@ describe("v02 の見た目の取り込み", () => {
     expect(of("編集者")).toMatchObject({ preset: "aurora", dim: 0, blur: 0 });
     expect(of("viewer")).toMatchObject({ preset: "standard" });
     expect(await maybeImportV02Prefs(t.db, { v02Dir, v03Dir })).toBeNull();
+    expect(fileHash(join(v02Dir, "index.db"))).toBe(v02Hash);
+  });
+});
+
+describe("v02 のライブラリの並び順の取り込み", () => {
+  it("v03 の並び順に置き換えて引き継ぐ(「更新があるもの」は引き継がない)。一度だけ", async () => {
+    const r = (await maybeImportV02Ui(t.db, { v02Dir, v03Dir }))!;
+    expect(r.users).toEqual(["Owner"]);
+    const rows = await t.db.select({ name: schema.user.name, ui: schema.userPref.ui }).from(schema.userPref).innerJoin(schema.user, eq(schema.userPref.userId, schema.user.id));
+    expect(JSON.parse(rows.find((x) => x.name === "Owner")!.ui!)).toEqual({ libSort: "new" });
+    expect(rows.find((x) => x.name === "viewer")?.ui ?? null).toBeNull();
+    expect(await maybeImportV02Ui(t.db, { v02Dir, v03Dir })).toBeNull();
     expect(fileHash(join(v02Dir, "index.db"))).toBe(v02Hash);
   });
 });

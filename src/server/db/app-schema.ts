@@ -607,6 +607,8 @@ export const userPref = pgTable("user_pref", {
   backgroundAt: timestamp("background_at"),
   // 03.69.00 から。ホームのウィジェットの並び(~/lib/dash の DashLayout の JSON)
   dash: text("dash"),
+  // 0.04.15 から。画面の小さな設定(~/lib/ui-prefs の UiPrefs の JSON。ライブラリの並び順など)
+  ui: text("ui"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

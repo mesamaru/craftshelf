@@ -743,6 +743,39 @@ export async function maybeImportV02Channels(db: Db, opts: { v02Dir: string; v03
   }
 }
 
+// ライブラリの並び順(0.04.15 から。v02 の個人設定の sort)。見た目の取り込みのあとで一度だけ(前に取り込んだパネルも、次の起動で)。
+// v03 で並び順をもう決めた人は上書きしない。「更新があるもの」(upd)は v03 では覚えないので引き継がない
+export const uiReportPath = (v03Dir: string) => join(v03Dir, "import-v02-ui.json");
+const V02_SORT: Record<string, string> = { "fav:1": "fav", "name:1": "name", "added:-1": "new", "size:-1": "size", "count:-1": "count" };
+
+export async function maybeImportV02Ui(db: Db, opts: { v02Dir: string; v03Dir: string }): Promise<{ at: string; users: string[] } | null> {
+  const dbFile = join(opts.v02Dir, "index.db");
+  if (!existsSync(dbFile) || !existsSync(prefsReportPath(opts.v03Dir)) || existsSync(uiReportPath(opts.v03Dir))) return null;
+  const v02 = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    const report = { at: new Date().toISOString(), users: [] as string[] };
+    for (const u of has(v02, "users", "prefs") ? all(v02, "SELECT id, username, prefs FROM users") : []) {
+      let p: Row = {};
+      try {
+        p = JSON.parse(str(u.prefs) || "{}") as Row;
+      } catch { /* 読めない設定は飛ばす */ }
+      const libSort = V02_SORT[str(p.sort)];
+      if (!libSort) continue;
+      const [v03] = await db.select({ id: schema.user.id }).from(schema.user).where(eq(schema.user.email, `u${str(u.id)}@v02.craftshelf.invalid`));
+      if (!v03) continue;
+      const [row] = await db.select({ ui: schema.userPref.ui }).from(schema.userPref).where(eq(schema.userPref.userId, v03.id));
+      if (row?.ui) continue;
+      const ui = JSON.stringify({ libSort });
+      await db.insert(schema.userPref).values({ userId: v03.id, ui }).onConflictDoUpdate({ target: schema.userPref.userId, set: { ui } });
+      report.users.push(str(u.username));
+    }
+    writeFileSync(uiReportPath(opts.v03Dir), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
+    return report;
+  } finally {
+    v02.close();
+  }
+}
+
 // 見た目(03.57.00 から。v02 の 02.06 の個人設定のテーマ・背景の暗さとぼかし)。受け取る版の取り込みのあとで一度だけ(前に取り込んだパネルも、次の起動で)。
 // v02 の利用者は u<番号>@v02.craftshelf.invalid で取り込んでいるので、その人に保存する。v03 で見た目をもう決めた人は上書きしない。
 // v02 の「マイ画像」(背景画像)はサーバーの外のファイルなので取り込まない(v03 では、ブラウザごとに選び直す)

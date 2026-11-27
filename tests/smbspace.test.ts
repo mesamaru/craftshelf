@@ -1,7 +1,7 @@
 // SMB の保存先の容量と空き: FileFsFullSizeInformation の読み取りと、QUERY_INFO のやりとり(本物の node-smb2 の Client + メッセージの単位の偽の NAS)
 import smb2 from "node-smb2";
 import { describe, expect, it } from "vitest";
-import { fsFullSize, hookQueryInfo, smbSpace } from "~/server/storage";
+import { fsFullSize, hookSmb, smbSpace } from "~/server/storage";
 
 const info = (total: bigint, caller: bigint, actual: bigint, spa: number, bps: number) => {
   const b = Buffer.alloc(32);
@@ -29,17 +29,17 @@ describe("fsFullSize", () => {
 });
 
 // 偽の NAS: 送られた枠を読み、CREATE・QUERY_INFO・CLOSE に答える(答えはわざと細かく分けて届ける)
-function fakeNas(queryStatus = 0) {
+function fakeNas(queryStatus = 0, pendingFirst = false) {
   const client = new smb2.Client("nas.example.test", { requestTimeout: 1000 });
-  hookQueryInfo(client);
+  hookSmb(client);
   const seen: { cmd: number; tree: number; session: string; infoType?: number; cls?: number; fileId?: string }[] = [];
   const fileId = Buffer.from("00112233445566778899aabbccddeeff", "hex");
-  const reply = (req: Buffer, status: number, body: Buffer) => {
+  const reply = (req: Buffer, status: number, body: Buffer, flags = 1) => {
     const f = Buffer.alloc(4 + 64 + body.length);
     f.writeUInt32BE(64 + body.length, 0);
     req.copy(f, 4, 4, 68); // 要求のヘッダーをもとに
     f.writeUInt32LE(status, 12);
-    f.writeUInt32LE(1, 20); // 答えの印
+    f.writeUInt32LE(flags, 20); // 答えの印(仮の答えは、非同期の印も)
     body.copy(f, 68);
     // 3 バイト・残りの半分・残り、の 3 回に分けて届ける
     const cut = [3, 3 + Math.floor((f.length - 3) / 2)];
@@ -58,6 +58,7 @@ function fakeNas(queryStatus = 0) {
       } else if (cmd === 0x10) {
         seen.push({ ...s, infoType: req[70], cls: req[71], fileId: req.subarray(92, 108).toString("hex") });
         if (queryStatus) return reply(req, queryStatus, Buffer.from([9, 0, 0, 0, 0, 0, 0, 0, 0]));
+        if (pendingFirst) reply(req, 0x103, Buffer.from([9, 0, 0, 0, 0, 0, 0, 0, 0]), 3); // STATUS_PENDING の仮の答えを先に
         const body = Buffer.alloc(8 + 32);
         body.writeUInt16LE(9, 0);
         body.writeUInt16LE(64 + 8, 2);
@@ -84,6 +85,11 @@ describe("smbSpace(QUERY_INFO)", () => {
     expect(await smbSpace(client, tree)).toEqual({ total: 4_096_000, free: 1_024_000 });
     expect(seen.map((x) => x.cmd)).toEqual([5, 0x10, 6]);
     expect(seen[1]).toMatchObject({ tree: 7, session: "0102030405060708", infoType: 2, cls: 7, fileId: "00112233445566778899aabbccddeeff" });
+  });
+
+  it("仮の答え(STATUS_PENDING)のあとの本当の答えを受け取る", async () => {
+    const { client, tree } = fakeNas(0, true);
+    expect(await smbSpace(client, tree)).toEqual({ total: 4_096_000, free: 1_024_000 });
   });
 
   it("NAS が断ったら失敗にする(保存先の画面では「分からない」)。開いたものは閉じる", async () => {

@@ -210,12 +210,15 @@ export function webdavStore(url: string, user: string, password: string, fetch: 
   };
 }
 
-// ---- SMB の空き容量 ----
+// ---- SMB の答えの受け取り・空き容量 ----
 // node-smb2 には QUERY_INFO が無いので、そのメッセージだけここで組み立てて送り、答えはライブラリが読む前に受け取る
-// (ライブラリは知らない種類の答えを読むと落ちる)。ほかの答えは、いままでどおりライブラリが読む
+// (ライブラリは知らない種類の答えを読むと落ちる)。ほかの答えは、いままでどおりライブラリが読む。
+// 時間のかかる操作で NAS が先に返す仮の答え(STATUS_PENDING)は、ライブラリがそれで要求を終えてしまうので、ここで捨てて本当の答えを待つ
 type SmbClient = InstanceType<typeof smb2.Client>;
 type SmbTree = Awaited<ReturnType<Awaited<ReturnType<SmbClient["authenticate"]>>["connectTree"]>>;
 const QUERY_INFO = 0x10;
+const STATUS_PENDING = 0x103;
+const FLAGS_ASYNC = 0x2;
 
 /** FileFsFullSizeInformation(MS-FSCC 2.5.4)をバイトに。容量は「全体の割り当て単位」、空きは「この利用者が使える割り当て単位」。使えない数なら null */
 export function fsFullSize(b: Buffer) {
@@ -227,8 +230,8 @@ export function fsFullSize(b: Buffer) {
   return { total: Number(total), free: Number(free) };
 }
 
-/** QUERY_INFO の答えを、ライブラリより先に受け取るようにする(つなぐ前 = authenticate の前に呼ぶ) */
-export function hookQueryInfo(client: SmbClient) {
+/** QUERY_INFO の答えを、ライブラリより先に受け取り、仮の答え(STATUS_PENDING)を捨てるようにする(つなぐ前 = authenticate の前に呼ぶ) */
+export function hookSmb(client: SmbClient) {
   const orig = client.onData;
   let rest = Buffer.alloc(0);
   client.onData = (data) => {
@@ -240,6 +243,7 @@ export function hookQueryInfo(client: SmbClient) {
       if (end > rest.length) break;
       const f = rest.subarray(0, end);
       rest = rest.subarray(end);
+      if (f.length >= 68 && f.readUInt32BE(4) === 0xfe534d42 && f.readUInt32LE(12) === STATUS_PENDING && f.readUInt32LE(20) & FLAGS_ASYNC) continue;
       if (f.length >= 76 && f.readUInt32BE(4) === 0xfe534d42 && f.readUInt16LE(16) === QUERY_INFO) {
         const off = f.readUInt16LE(70); // 答えの本体: StructureSize(2)・OutputBufferOffset(2、ヘッダーの先頭から)・OutputBufferLength(4)
         client.onResponse({ header: { messageId: f.readBigUInt64LE(28), status: f.readUInt32LE(12), type: QUERY_INFO }, body: { buffer: f.subarray(4 + off, 4 + off + f.readUInt32LE(72)) } } as never);
@@ -250,7 +254,7 @@ export function hookQueryInfo(client: SmbClient) {
   };
 }
 
-/** 共有の容量と空き(SMB2 QUERY_INFO、SMB2_0_INFO_FILESYSTEM・FileFsFullSizeInformation)。hookQueryInfo したクライアントで呼ぶ */
+/** 共有の容量と空き(SMB2 QUERY_INFO、SMB2_0_INFO_FILESYSTEM・FileFsFullSizeInformation)。hookSmb したクライアントで呼ぶ */
 export async function smbSpace(client: SmbClient, tree: SmbTree) {
   // 共有のいちばん上を開く(中身は node-smb2 の Directory.open と同じ。5 = CREATE、6 = CLOSE)
   const opened = await tree.request({ type: 5 }, { buffer: Buffer.alloc(0), desiredAccess: 0x100081, fileAttributes: 0x10, shareAccess: 7, createDisposition: 1, createOptions: 0, nameOffset: 0x78, createContextsOffset: 0x7a });
@@ -292,10 +296,10 @@ export function smbStore(c: { host: string; share: string; path: string; user: s
   const at = (key: string) => [base, cleanKey(key)].filter(Boolean).join("/");
 
   type Tree = SmbTree;
-  // forSpace: 空き容量の問い合わせ用(短く待ち、QUERY_INFO の答えを受け取れるようにする)
+  // forSpace: 空き容量の問い合わせ用(短く待つ)
   async function connect(forSpace = false) {
     const client = new smb2.Client(host, forSpace ? { connectTimeout: 5_000, requestTimeout: 5_000 } : { connectTimeout: 10_000, requestTimeout: 120_000 });
-    if (forSpace) hookQueryInfo(client);
+    hookSmb(client);
     try {
       // NTLMv1 は安全でないので、いつも NTLMv2 を使う(サーバーの返事しだいで v1 に落ちないように)
       const session = await client.authenticate({ domain: c.domain, username: c.user, password: c.password, forceNtlmVersion: "v2" });

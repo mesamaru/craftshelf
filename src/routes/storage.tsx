@@ -5,7 +5,8 @@ import { Btn, Icon, Info, fmtSize } from "~/lib/ui";
 import { jobsChanged } from "~/lib/jobs-ui";
 import { SettingsFrame } from "~/lib/settings-frame";
 import { activateStorageTarget, addStorageTarget, editStorageTarget, moveStorageFiles, removeStorageTarget, storageTargetConfig, storageTargets } from "~/lib/uploads-api";
-import { savedOptions, scanStorage, setSavedOptions, storageContents, storageStatus } from "~/lib/saved-api";
+import { savedOptions, scanStorage, setSavedOptions, storageContents, storageStatus, zipPlan } from "~/lib/saved-api";
+import { downloadZip } from "~/lib/zip-download";
 import { settingsTitle } from "~/lib/titles";
 import { confirmDialog } from "~/lib/dialog-queue";
 
@@ -187,6 +188,7 @@ function TargetDetail({ target, others, onChanged, onRemoved }: { target: Target
   const remove = useServerFn(removeStorageTarget);
   const move = useServerFn(moveStorageFiles);
   const loadConfig = useServerFn(storageTargetConfig);
+  const plan = useServerFn(zipPlan);
   const [editing, setEditing] = useState<TargetConfig | null>(null);
   const id = target.id;
   const [st, setSt] = useState<Awaited<ReturnType<typeof storageStatus>> | null>(null);
@@ -250,6 +252,7 @@ function TargetDetail({ target, others, onChanged, onRemoved }: { target: Target
         {!target.active && <Btn kind="tint" sm disabled={!!busy} onClick={() => run("use", async () => { await activate({ data: { id } }); onChanged(); return "これからは、この保存先に保存します"; })}>これを使う</Btn>}
         {others.length > 0 && <Btn sm disabled={!!busy} aria-expanded={moveTo !== undefined} onClick={() => setMoveTo(moveTo === undefined ? others[0].id : undefined)}>ファイルを移す…</Btn>}
         <Btn sm disabled={!!busy} onClick={reload}>読み直す</Btn>
+        {!!st?.files && <Btn sm disabled={!!busy} title="この保存先のすべての版を、種類・アイテムごとのフォルダに分けて zip でダウンロード" onClick={() => run("zip", async () => { await downloadZip(plan, { target: id ?? "panel" }); })}>zip でダウンロード</Btn>}
         {id && <Btn sm disabled={!!busy} aria-expanded={!!editing} onClick={() => (editing ? setEditing(null) : run("cfg", async () => setEditing(await loadConfig({ data: { id } }))))}>設定を直す</Btn>}
         {id && <Btn kind="red" sm disabled={!!busy} onClick={async () => {
           if (await confirmDialog({ message: `保存先「${target.name}」を消しますか?(ファイルが残っていると消せません。保存先の中のファイルは消しません)`, ok: "消す", danger: true })) {

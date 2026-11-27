@@ -11,7 +11,7 @@ import { HttpError } from "~/server/guard";
 import { readZipTexts } from "~/server/jar";
 import { libraryService } from "~/server/library";
 import type { FetchLike } from "~/server/net";
-import { savedService } from "~/server/saved";
+import { savedService, uniqueNames } from "~/server/saved";
 import { serverService } from "~/server/servers";
 import { UPDATE_CHECK_EVERY, setService } from "~/server/sets";
 import { shareService } from "~/server/shares";
@@ -202,6 +202,16 @@ describe("まとめて zip・共有リンク", () => {
     expect([...(readZipTexts(data, (n) => n.endsWith(".jar"))?.keys() ?? [])]).toEqual(["plugins/Alpha-1.0.jar"]);
     expect(z.filename).toBe("craftshelf.zip");
     expect(await code(saved.zip(other, { setId: set.id }))).toBe(404);
+  });
+
+  it("保存先の全部を zip にできる(全版を種類/アイテムのフォルダに分ける。保存先を扱える人だけ)", async () => {
+    expect(await code(saved.zipPlan(editor, { target: "panel" }))).toBe(403);
+    expect(await code(saved.zip(owner, { target: "nope" }))).toBe(404);
+    const z = await saved.zip(owner, { target: "panel" });
+    const names = [...(readZipTexts(Buffer.concat(await z.stream.toArray()), (n) => n.endsWith(".jar"))?.keys() ?? [])];
+    expect(names).toEqual(expect.arrayContaining(["plugins/Alpha/Alpha-1.0.jar", "plugins/Alpha/Alpha-2.0.jar", "plugins/Beta/Beta-1.0.jar"]));
+    expect(new Set(names).size).toBe(names.length); // 同じ名前は重ならない
+    expect(uniqueNames(["a/x.jar", "a/x.jar", "a/x.jar", "b"])).toEqual(["a/x.jar", "a/x (2).jar", "a/x (3).jar", "b"]);
   });
 
   it("保存した版も共有リンクにできる", async () => {

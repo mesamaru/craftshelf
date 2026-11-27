@@ -7,7 +7,7 @@ import { z } from "zod";
 const svc = async () => (await import("~/server/instance")).saved;
 const headers = () => getRequest().headers;
 const sid = z.string().min(1).max(64);
-const pick = z.object({ itemIds: z.array(sid).max(500).optional(), setId: sid.optional() });
+const pick = z.object({ itemIds: z.array(sid).max(500).optional(), setId: sid.optional(), target: sid.optional() });
 
 export const savedOptions = createServerFn({ method: "GET" }).handler(async () => (await svc()).options(headers()));
 

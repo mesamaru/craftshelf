@@ -26,6 +26,18 @@ import { ZIP_MAX_BYTES, zipStream } from "./zip";
 // 古い版を残す数の上限・まとめて zip にする数・中身の一覧の上限・inbox から 1 回に取り込む数
 export const SAVED_LIMITS = { keepVersions: 100, zipItems: 500, listEntries: 2000, listDepth: 6, scanFiles: 200 };
 // zip の中のフォルダ(種類ごと。v02 と同じ)
+// zip の中のフォルダの名前に使えない文字を除く(空なら item)
+const safeDir = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 80) || "item";
+// 同じ名前が重なったら、2 つめから「名前 (2).jar」にする
+export function uniqueNames(names: string[]) {
+  const seen = new Set<string>();
+  return names.map((n) => {
+    let out = n;
+    for (let k = 2; seen.has(out); k++) out = n.replace(/(\.[^./]*)?$/, (ext) => ` (${k})${ext}`);
+    seen.add(out);
+    return out;
+  });
+}
 const ZIP_DIR: Record<string, string> = { plugin: "plugins", mod: "mods", datapack: "datapacks", resourcepack: "resourcepacks", shader: "shaderpacks", modpack: "modpacks" };
 const INBOX = "inbox";
 const ADDON_FILE = /\.(jar|zip|mrpack)$/i;
@@ -106,9 +118,18 @@ export function savedService(deps: Deps) {
   }
 
   // zip に入れる版(アイテムごと: 決めた版、無ければいちばん新しい版)。保存した版の無いものは missing
-  async function zipFiles(teamId: string, input: { itemIds?: string[]; setId?: string }) {
+  async function zipFiles(teamId: string, input: { itemIds?: string[]; setId?: string; target?: string }) {
     let pairs: { item: Item; pin: string | null }[];
     let name = `craftshelf-${new Date().toISOString().slice(0, 10)}`;
+    // 保存先の全部(全アイテム・全版。"panel" はパネルの中の既定のフォルダ)。v02 の保存先の一括ダウンロード
+    if (input.target !== undefined) {
+      const tid = input.target === "panel" ? null : input.target;
+      const t = await targetOf(teamId, tid);
+      const rows = await db.select({ item: libraryItem, file: libraryFile }).from(libraryFile).innerJoin(libraryItem, eq(libraryFile.itemId, libraryItem.id))
+        .where(and(eq(libraryItem.teamId, teamId), tid ? eq(libraryFile.targetId, tid) : isNull(libraryFile.targetId))).orderBy(asc(libraryItem.title), desc(libraryFile.createdAt));
+      if (!rows.length) throw new HttpError(400, "この保存先には、ダウンロードするファイルがありません");
+      return { name: `${name}-${t.name}`, found: rows, missing: [] as string[], all: true };
+    }
     if (input.setId) {
       const [s] = await db.select().from(addonSet).where(and(eq(addonSet.id, input.setId), eq(addonSet.teamId, teamId)));
       if (!s) throw new HttpError(404, "セットが見つかりません");
@@ -129,7 +150,7 @@ export function savedService(deps: Deps) {
       if (f) found.push({ item, file: f });
       else missing.push(pin ? `${item.title}(固定した版が保存されていません)` : item.title);
     }
-    return { name, found, missing };
+    return { name, found, missing, all: false };
   }
 
   return {
@@ -210,8 +231,8 @@ export function savedService(deps: Deps) {
     },
 
     /** まとめてダウンロードする前に: zip に入るもの(保存した版のあるもの)と、入らないもの(保存していないもの) */
-    async zipPlan(headers: Headers, input: { itemIds?: string[]; setId?: string }) {
-      const { teamId } = await requireTeam(auth, headers);
+    async zipPlan(headers: Headers, input: { itemIds?: string[]; setId?: string; target?: string }) {
+      const { teamId } = await requireTeam(auth, headers, input.target !== undefined ? { storage: ["manage"] } : undefined);
       needLocal();
       const r = await zipFiles(teamId, input);
       const bytes = r.found.reduce((n, x) => n + x.file.size, 0);
@@ -219,18 +240,20 @@ export function savedService(deps: Deps) {
     },
 
     /** 選んだもの・セットの中身を、保存した版から zip にする(少しずつ書く。保存していないものは入れない。チームのメンバー) */
-    async zip(headers: Headers, input: { itemIds?: string[]; setId?: string }) {
-      const { teamId, user } = await requireTeam(auth, headers);
+    async zip(headers: Headers, input: { itemIds?: string[]; setId?: string; target?: string }) {
+      const { teamId, user } = await requireTeam(auth, headers, input.target !== undefined ? { storage: ["manage"] } : undefined);
       needLocal();
       const r = await zipFiles(teamId, input);
       if (!r.found.length) throw new HttpError(400, "保存した版のあるものがありません(「保存する」にするか、版の一覧から保存してください)");
       if (r.found.reduce((n, x) => n + x.file.size, 0) > ZIP_MAX_BYTES) throw new HttpError(400, "まとめると大きすぎます(3.5 GB まで)。分けてダウンロードしてください");
-      await record({ teamId, userId: user.id, kind: "admin", action: input.setId ? "セットをダウンロード" : "まとめてダウンロード", target: input.setId ? r.name : `${r.found.length} 件`,
+      await record({ teamId, userId: user.id, kind: "admin", action: input.setId ? "セットをダウンロード" : r.all ? "保存先をまとめてダウンロード" : "まとめてダウンロード", target: input.setId || r.all ? r.name : `${r.found.length} 件`,
         detail: r.missing.length ? `保存していないもの ${r.missing.length} 件は入れませんでした` : "" });
       const filename = (r.name.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._]+/, "").slice(0, 60) || "craftshelf") + ".zip";
       return {
         filename, missing: r.missing,
-        stream: zipStream(r.found.map(({ item, file }) => ({ name: `${ZIP_DIR[item.projectType] ?? "other"}/${file.filename}`, open: () => files.stream(teamId, file) }))),
+        // 保存先の全部は、同じ名前のファイル(版違い・別のアイテム)が重ならないよう、種類/アイテムの名前/版ごとのフォルダに分ける
+        stream: zipStream(uniqueNames(r.found.map(({ item, file }) => r.all ? `${ZIP_DIR[item.projectType] ?? "other"}/${safeDir(item.title)}/${file.filename}` : `${ZIP_DIR[item.projectType] ?? "other"}/${file.filename}`))
+          .map((name, i) => ({ name, open: () => files.stream(teamId, r.found[i].file) }))),
       };
     },
 

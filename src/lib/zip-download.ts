@@ -3,7 +3,7 @@
 import { confirmDialog } from "~/lib/dialog-queue";
 import { zipPlan } from "~/lib/saved-api";
 
-type Input = { itemIds?: string[]; setId?: string };
+type Input = { itemIds?: string[]; setId?: string; target?: string };
 
 export async function downloadZip(plan: (a: { data: Input }) => ReturnType<typeof zipPlan>, input: Input) {
   const p = await plan({ data: input });
@@ -13,7 +13,7 @@ export async function downloadZip(plan: (a: { data: Input }) => ReturnType<typeo
   const form = document.createElement("form");
   form.method = "POST";
   form.action = "/api/library/zip";
-  for (const [k, v] of [["ids", (input.itemIds ?? []).join(",")], ["set", input.setId ?? ""]]) {
+  for (const [k, v] of [["ids", (input.itemIds ?? []).join(",")], ["set", input.setId ?? ""], ["target", input.target ?? ""]]) {
     const f = document.createElement("input");
     f.type = "hidden";
     f.name = k;

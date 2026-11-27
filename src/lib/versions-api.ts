@@ -2,6 +2,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
+import { isVersion } from "./version";
 
 async function svc() {
   const { auth, versions, updates } = await import("~/server/instance");
@@ -24,7 +25,8 @@ export const getVersions = createServerFn({ method: "GET" }).handler(async () =>
 
 /** その版に切り替える(前にパネルのバックアップを作る) */
 export const installVersion = createServerFn({ method: "POST" })
-  .validator(z.object({ version: z.string().regex(/^\d{2}\.\d{2}\.\d{2}$/) }))
+  // 版の形は lib/version.ts の isVersion で決める(旧 03.xx.xx と新 0.xx.xx の両方。ここに形を書くと 0.04.00 を断ってしまう)
+  .validator(z.object({ version: z.string().refine(isVersion, "版の形が違います") }))
   .handler(async ({ data }) => {
     await (await svc()).updates.update(headers(), data.version);
     restartSoon();

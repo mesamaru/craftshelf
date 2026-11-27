@@ -1,5 +1,6 @@
 // 版の読み方と比べ方(旧 03.xx.xx と新 0.xx.xx。03.99.03 から)
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { compareVersion, generationOf, isV03OrLater, isVersion, newerVersion, versionKey } from "~/lib/version";
 
@@ -51,5 +52,22 @@ describe("いまの版(VERSION・CHANGELOG)", () => {
   });
   it("CHANGELOG の先頭の見出しが、いまの版", () => {
     expect(readFileSync("CHANGELOG.md", "utf8").match(/^## (\S+) - \d{4}-\d{2}-\d{2} /m)?.[1]).toBe(current);
+  });
+});
+
+describe("版を受け取るところ", () => {
+  // 03.99.03 は、版の一覧は新しい形を読めたが、「いますぐアップデート」の受け取り口だけが旧の形(\d{2}.\d{2}.\d{2})を書いていて 0.04.00 を断った
+  it("src の中で、版の形を自前の正規表現(旧の形だけ)で書かない。isVersion で確かめる", () => {
+    const old = String.raw`\d{2}\.\d{2}\.\d{2}`;
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.(ts|tsx)$/.test(e.name) && p.replace(/\\/g, "/") !== "src/lib/version.ts" && readFileSync(p, "utf8").includes(old)) hits.push(p);
+      }
+    };
+    walk("src");
+    expect(hits).toEqual([]);
   });
 });

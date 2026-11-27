@@ -210,7 +210,16 @@ function Overview({ st, state, control, server, soft, onPower, onSoftware, onTab
   const mcGap = a.profile && !proxy && seen && seen !== a.profile.mcVersion ? seen : "";
   const router = useRouter();
   const saveProfile = useServerFn(setProfile);
-  const todo = (mcGap ? 1 : 0) + (a.profile && a.updates && n > 0 ? 1 : 0) + (a.deps?.missing.length ?? 0) + (a.deps?.unmet.length ?? 0) + (info?.update ? 1 : 0) + (a.profile ? 0 : 1);
+  // ワールドの保存が 7 日より前・まだ無い(v02 と同じ。操作できる人だけ。読めなければ出さない)
+  const loadWorlds = useServerFn(worldBackups);
+  const [world, setWorld] = useState<{ at: string | null; scheduled: boolean } | null>(null);
+  useEffect(() => {
+    if (!control) return;
+    loadWorlds({ data: { id: a.id } }).then((w) => setWorld(w.available && !w.error ? { at: w.backups.filter((b) => b.ok).map((b) => b.at).sort().pop() ?? null, scheduled: w.settings.mode !== "off" } : null), () => setWorld(null));
+  }, [a.id, control]);
+  const worldDays = world?.at ? Math.floor((Date.now() - Date.parse(world.at)) / 86_400_000) : null;
+  const worldOld = !!world && (worldDays === null || worldDays > 7);
+  const todo = (worldOld ? 1 : 0) + (mcGap ? 1 : 0) + (a.profile && a.updates && n > 0 ? 1 : 0) + (a.deps?.missing.length ?? 0) + (a.deps?.unmet.length ?? 0) + (info?.update ? 1 : 0) + (a.profile ? 0 : 1);
   return (
     <>
       {control && <Power server={server} state={state} onPower={onPower} onSetup={onSetup} />}
@@ -276,6 +285,14 @@ function Overview({ st, state, control, server, soft, onPower, onSoftware, onTab
                   {busy === `dep:${d.projectId}` ? "入れています…" : "入れる"}</Btn>}
               </div>
             ))}
+            {worldOld && (
+              <Row onClick={() => onTab("backup")}>
+                <span className="badge upd">保存</span>
+                <span className="mid"><span className="ttl">{worldDays === null ? "ワールドをまだ保存していません" : `ワールドの保存が ${worldDays} 日前です`}</span>
+                  {!world!.scheduled && <span className="sub">予約なし</span>}</span>
+                <span className="chev" aria-hidden="true">›</span>
+              </Row>
+            )}
             {info?.update && (
               <Row onClick={onSoftware}>
                 <span className="badge ok">本体</span>

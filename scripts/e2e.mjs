@@ -251,6 +251,7 @@ await step("フォルダのサーバーを足すと、一覧と詳細のタブ�
   await page.locator(".srv-qacts").getByRole("button", { name: "起動", exact: true }).waitFor();
   await page.screenshot({ path: ".e2e/server-detail.png" });
   await page.getByText("やること", { exact: true }).waitFor();
+  await page.getByText("ワールドをまだ保存していません").waitFor(); // v02 と同じく「やること」に出す
   await page.getByRole("tab", { name: "アドオン" }).click();
   await page.waitForURL(/tab=addons/);
   await page.getByText("まだ何も入っていません。").waitFor();

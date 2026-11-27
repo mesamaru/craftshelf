@@ -124,6 +124,17 @@ describe("アップロード", () => {
     expect(await code(lib.install(owner, id, mod.projectId, "upload"))).toBe(404);
   });
 
+  it("版のメモ・版番号・対応する Minecraft を直せる(編集者以上。読めないバージョンは断る)", async () => {
+    const item = (await lib.catalog(owner)).items.find((i) => i.title === "MyPlugin")!;
+    const [newest] = await up.files(owner, item.id);
+    expect(await code(up.editFile(viewer, newest.id, { note: "x" }))).toBe(403);
+    expect(await code(up.editFile(owner, newest.id, { mcVersions: "1.21.4, abc" }))).toBe(400);
+    await up.editFile(owner, newest.id, { note: "  試し  ", version: "2.0-test", mcVersions: "1.21.4, 1.21.1" });
+    expect((await up.files(owner, item.id))[0]).toMatchObject({ note: "試し", version: "2.0-test", mcVersions: ["1.21.1", "1.21.4"] });
+    await up.editFile(owner, newest.id, { mcVersions: "" });
+    expect((await up.files(owner, item.id))[0].mcVersions).toEqual([]);
+  });
+
   it("ダウンロードでき、版を消すと保存先からも消える", async () => {
     const item = (await lib.catalog(owner)).items.find((i) => i.title === "MyPlugin")!;
     const [newest, older] = await up.files(owner, item.id);

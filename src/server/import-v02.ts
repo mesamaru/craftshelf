@@ -1167,6 +1167,28 @@ const v02CanonicalDep = (name: string) => {
   return n.toLowerCase() === "fabric" || /^fabric(-api-base|-[a-z0-9]+(-[a-z0-9]+)*-v\d+)$/.test(n.toLowerCase()) ? "fabric-api" : n;
 };
 
+// 版ごとのメモ(0.04.19 から。v02 の versions.note)。配布元のファイルの取り込みのあとで一度だけ(前に取り込んだパネルも、次の起動で)。
+// 版は中身(sha256)で対応させる。v03 でメモを書いたものは上書きしない
+export const noteReportPath = (v03Dir: string) => join(v03Dir, "import-v02-note.json");
+
+export async function maybeImportV02Notes(db: Db, opts: { v02Dir: string; v03Dir: string }): Promise<{ at: string; files: string[] } | null> {
+  const dbFile = join(opts.v02Dir, "index.db");
+  if (!existsSync(dbFile) || !existsSync(savedReportPath(opts.v03Dir)) || existsSync(noteReportPath(opts.v03Dir))) return null;
+  const v02 = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    const report = { at: new Date().toISOString(), files: [] as string[] };
+    for (const v of has(v02, "versions", "note") ? all(v02, "SELECT filename, sha256, note FROM versions WHERE note != '' AND sha256 != '' ORDER BY id") : []) {
+      const done = await db.update(schema.libraryFile).set({ note: str(v.note).trim().slice(0, 500) })
+        .where(and(eq(schema.libraryFile.sha256, str(v.sha256)), eq(schema.libraryFile.note, ""))).returning({ id: schema.libraryFile.id });
+      if (done.length) report.files.push(str(v.filename));
+    }
+    writeFileSync(noteReportPath(opts.v03Dir), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
+    return report;
+  } finally {
+    v02.close();
+  }
+}
+
 // 前提の手での紐付け(03.64.00 から。v02 の dep_links = 保存先 × 前提の名前 → アイテム)。配布元のファイルの取り込みのあとで一度だけ(前に取り込んだパネルも、次の起動で)。
 // v02 の各アイテムのいちばん新しい版の depends に紐付けた名前があれば、v03 では「そのアイテムの前提は紐付け先のアイテム」(library_dep)にする。
 // v03 で手で決める前提は必須の前提だけなので、softdepends の紐付けは理由を残して引き継がない

@@ -7,7 +7,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebStream } from "node:stream/web";
 import { and, desc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
-import { PLATFORMS, type Platform, isPlatform } from "~/lib/platforms";
+import { MC_VERSION, PLATFORMS, type Platform, isPlatform, mcClean } from "~/lib/platforms";
 import { addonSetItem, backupSchedule, libraryFile, libraryItem, storageTarget, installedMod, server, serverProfile, teamOption, worldBackup } from "./db/schema";
 import { CF_HOSTS } from "./curseforge";
 import { eventService } from "./events";
@@ -589,7 +589,34 @@ export function uploadService(deps: Deps) {
       if (!item) throw new HttpError(404, "アドオンが見つかりません");
       const rows = await db.select().from(libraryFile).where(eq(libraryFile.itemId, itemId)).orderBy(desc(libraryFile.createdAt));
       return rows.map((f) => ({ id: f.id, filename: f.filename, version: f.version, size: f.size, loaders: JSON.parse(f.loaders) as string[], createdAt: f.createdAt.toISOString(),
-        saved: !!f.upstreamVersionId, origin: f.origin })); // saved = 配布元の版を保存したもの。origin = 出どころ(src/lib/origin.ts。空 = 古い行)
+        saved: !!f.upstreamVersionId, origin: f.origin, note: f.note, mcVersions: mcClean(JSON.parse(f.mcVersions)) })); // saved = 配布元の版を保存したもの。origin = 出どころ(src/lib/origin.ts。空 = 古い行)
+    },
+
+    /**
+     * 版のメモ・版番号・対応する Minecraft を直す(v02 の版の編集)。配布元の版を保存したものは、メモだけ(版番号・対応は配布元のもの)。
+     * mcVersions は「1.21.1, 1.21.4」のような並び(空で「分からない」)
+     */
+    async editFile(headers: Headers, fileId: string, input: { note?: string; version?: string; mcVersions?: string }) {
+      const { teamId, user } = await requireTeam(auth, headers, { library: ["edit"] });
+      const [r] = await db.select({ f: libraryFile, title: libraryItem.title }).from(libraryFile).innerJoin(libraryItem, eq(libraryFile.itemId, libraryItem.id))
+        .where(and(eq(libraryFile.id, fileId), eq(libraryItem.teamId, teamId)));
+      if (!r) throw new HttpError(404, "版が見つかりません");
+      const set: Partial<typeof libraryFile.$inferInsert> = {};
+      if (input.note !== undefined) set.note = input.note.trim().slice(0, 500);
+      if (!r.f.upstreamVersionId) {
+        if (input.version !== undefined) set.version = input.version.trim().slice(0, 60);
+        if (input.mcVersions !== undefined) {
+          const list = input.mcVersions.split(/[\s,、]+/).filter(Boolean);
+          const bad = list.find((v) => !MC_VERSION.test(v));
+          if (bad) throw new HttpError(400, `Minecraft のバージョンは 1.21.4 のように、カンマで区切って入力してください(${bad.slice(0, 20)})`);
+          set.mcVersions = JSON.stringify(mcClean(list));
+        }
+      } else if (input.version !== undefined || input.mcVersions !== undefined) {
+        throw new HttpError(400, "配布元の版を保存したものは、メモだけ直せます");
+      }
+      if (!Object.keys(set).length) return;
+      await db.update(libraryFile).set(set).where(eq(libraryFile.id, fileId));
+      await record({ teamId, userId: user.id, kind: "changes", action: "版の情報を直す", target: r.title, detail: r.f.filename });
     },
 
     /** 版を消す(保存先のファイルも消す。サーバーに入っているものはそのまま) */

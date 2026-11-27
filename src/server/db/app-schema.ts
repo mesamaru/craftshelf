@@ -401,6 +401,8 @@ export const libraryFile = pgTable(
     upstreamVersionId: text("upstream_version_id").notNull().default(""),
     // 03.76.00 から。出どころ(src/lib/origin.ts): upload = 画面・API のアップロード / server = サーバーにあった jar を取り込んだ / upstream = 配布元から保存した / v02 = v02 から取り込んだ("" = 古い行)
     origin: text("origin").notNull().default(""),
+    // 0.04.19 から。版ごとのメモ(v02 の versions.note)
+    note: text("note").notNull().default(""),
   },
   (t) => [index("library_file_item_idx").on(t.itemId), index("library_file_sha_idx").on(t.sha256)],
 );

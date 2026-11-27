@@ -1,0 +1,1 @@
+ALTER TABLE "library_file" ADD COLUMN "note" text DEFAULT '' NOT NULL;

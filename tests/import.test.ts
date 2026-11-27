@@ -9,7 +9,7 @@ import { eq, inArray } from "drizzle-orm";
 import { signupOpen } from "~/server/auth";
 import { addonSet, addonSetItem, libraryFile, libraryItem, localServer, pteroConnection, server, serverProfile, storageTarget } from "~/server/db/schema";
 import * as schema from "~/server/db/schema";
-import { maybeImportV02, maybeImportV02AutoUpdate, maybeImportV02Backups, maybeImportV02Channels, maybeImportV02Deps, maybeImportV02Kinds, maybeImportV02Library, maybeImportV02Perms, maybeImportV02Pins, maybeImportV02Prefs, maybeImportV02Saved, maybeImportV02Schedules, maybeImportV02Shares, maybeImportV02Addresses, maybeImportV02Ui, maybeImportV02SetDescriptions, maybeImportV02Software, type ImportReport } from "~/server/import-v02";
+import { maybeImportV02, maybeImportV02AutoUpdate, maybeImportV02Backups, maybeImportV02Channels, maybeImportV02Deps, maybeImportV02Kinds, maybeImportV02Library, maybeImportV02Perms, maybeImportV02Pins, maybeImportV02Prefs, maybeImportV02Saved, maybeImportV02Schedules, maybeImportV02Shares, maybeImportV02Addresses, maybeImportV02Ui, maybeImportV02SetDescriptions, maybeImportV02Notes, maybeImportV02Software, type ImportReport } from "~/server/import-v02";
 import { totpCode } from "~/server/legacy";
 import { shareService } from "~/server/shares";
 import { open } from "~/server/secrets";
@@ -100,6 +100,8 @@ function makeV02(dir: string) {
     INSERT INTO sets (name, owner_id) VALUES ('ロビー', 1);
     INSERT INTO set_items VALUES (1,1,5),(1,3,6),(1,4,2),(1,6,NULL);
     ALTER TABLE sets ADD COLUMN description TEXT NOT NULL DEFAULT '';
+    ALTER TABLE versions ADD COLUMN note TEXT NOT NULL DEFAULT '';
+    UPDATE versions SET note='LuckPerms の試し' WHERE sha256='aaa';
     UPDATE sets SET description='ロビーのサーバー用' WHERE id=1;
     ALTER TABLE item_sources ADD COLUMN channel TEXT NOT NULL DEFAULT '';
     UPDATE item_sources SET channel='release' WHERE item_id=3;
@@ -451,6 +453,17 @@ describe("v02 の配布元のファイルの取り込み", () => {
     ]);
     expect((await t.db.select({ o: schema.libraryFile.origin }).from(schema.libraryFile).innerJoin(libraryItem, eq(libraryItem.id, schema.libraryFile.itemId)).where(eq(libraryItem.source, "modrinth"))).map((f) => f.o)).toEqual(["v02", "v02", "v02"]);
     expect(await maybeImportV02Saved(t.db, { v02Dir, v03Dir, secret: TEST_SECRET, fetch: fake })).toBeNull();
+    expect(fileHash(join(v02Dir, "index.db"))).toBe(v02Hash);
+  });
+});
+
+describe("v02 の版のメモの取り込み", () => {
+  it("同じ中身の版にメモを引き継ぐ。一度だけ", async () => {
+    const r = (await maybeImportV02Notes(t.db, { v02Dir, v03Dir }))!;
+    expect(r.files).toEqual(["LuckPerms-5.4.jar"]);
+    const rows = await t.db.select({ note: schema.libraryFile.note }).from(schema.libraryFile).where(eq(schema.libraryFile.sha256, "aaa"));
+    expect(rows.map((x) => x.note)).toEqual(["LuckPerms の試し"]);
+    expect(await maybeImportV02Notes(t.db, { v02Dir, v03Dir })).toBeNull();
     expect(fileHash(join(v02Dir, "index.db"))).toBe(v02Hash);
   });
 });

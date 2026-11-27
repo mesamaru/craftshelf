@@ -251,11 +251,32 @@ function Compare({ opened, onlyDiff, setOnlyDiff, busy, note, onBack, onSave, on
   { opened: Opened; onlyDiff: boolean; setOnlyDiff: (v: boolean) => void; busy: boolean; note: string; onBack: () => void; onSave: (id: string, content: string) => void;
     onCreate: (id: string, content: string) => void; onRebase: (col: number) => void }) {
   const [drafts, setDrafts] = useState<(string | null)[]>(() => opened.servers.map((s) => s.content));
+  const [widths, setWidths] = useState<number[]>(() => opened.servers.map(() => 100 / opened.servers.length));
+  const resize = useRef<{ index: number; x: number; tableWidth: number; widths: number[] } | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [past, setPast] = useState<(string | null)[][]>([]);
   const [future, setFuture] = useState<(string | null)[][]>([]);
   const typing = useRef<number | null>(null); // 続けて打っている列
-  useEffect(() => { setDrafts(opened.servers.map((s) => s.content)); setEditing(null); setPast([]); setFuture([]); typing.current = null; }, [opened]);
+  const columns = opened.servers.map((s) => s.id).join("|");
+  useEffect(() => { setDrafts(opened.servers.map((s) => s.content)); setWidths(opened.servers.map(() => 100 / opened.servers.length)); setEditing(null); setPast([]); setFuture([]); typing.current = null; }, [opened, columns]);
+  const resizeColumn = (index: number, e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.type === "pointerdown") {
+      const table = e.currentTarget.closest("table");
+      if (!table) return;
+      resize.current = { index, x: e.clientX, tableWidth: table.getBoundingClientRect().width, widths: [...widths] };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+    const start = resize.current;
+    if (!start) return;
+    if (e.type === "pointerup" || e.type === "pointercancel") { resize.current = null; return; }
+    const delta = (e.clientX - start.x) / start.tableWidth * 100;
+    const min = Math.min(8, 80 / start.widths.length);
+    const pair = start.widths[index] + start.widths[index + 1];
+    const left = Math.max(min, Math.min(pair - min, start.widths[index] + delta));
+    const actual = left - start.widths[index];
+    setWidths(start.widths.map((w, i) => i === index ? left : i === index + 1 ? w - actual : w));
+  };
   const [base, ...others] = opened.servers;
   const lines = useMemo(() => drafts.map((d) => splitLines(d ?? "")), [drafts]);
   const rows = useMemo(() => alignAll(lines[0], lines.slice(1)).map((r, idx) => ({ ...r, idx })), [lines]);
@@ -351,10 +372,17 @@ function Compare({ opened, onlyDiff, setOnlyDiff, busy, note, onBack, onSave, on
       )}
       <section className="group ports-table diff-table">
         <table>
+          <colgroup>{widths.map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead>
             <tr>
-              <th><span translate="no">{base.name}</span><small>基準</small>{head(0)}</th>
-              {others.map((s, k) => <th key={s.id}><span translate="no">{s.name}</span>{changed(k + 1) && <small>変更あり</small>}{head(k + 1)}</th>)}
+              {[base, ...others].map((s, i) => <th key={s.id}><span translate="no">{s.name}</span>{i === 0 ? <small>基準</small> : changed(i) && <small>変更あり</small>}{head(i)}
+                {i < opened.servers.length - 1 && <button type="button" className="col-grip" aria-label="列幅を調整" title="列幅を調整" onPointerDown={(e) => resizeColumn(i, e)} onPointerMove={(e) => resizeColumn(i, e)} onPointerUp={(e) => resizeColumn(i, e)} onPointerCancel={(e) => resizeColumn(i, e)} onKeyDown={(e) => {
+                  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                  e.preventDefault();
+                  const d = (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 5 : 1);
+                  setWidths((old) => { const next = [...old]; const min = Math.min(8, 80 / next.length); const pair = next[i] + next[i + 1]; const left = Math.max(min, Math.min(pair - min, next[i] + d)); next[i + 1] -= left - next[i]; next[i] = left; return next; });
+                }} />}
+              </th>)}
             </tr>
           </thead>
           <tbody>

@@ -2034,6 +2034,7 @@ export const EN: Record<string, string> = {
   "プレイヤーが多い順": "Most players",
   "種類順": "By type",
   "グループ分け": "Group",
+  "列幅を調整": "Resize column",
 };
 /** 1 文字だけのもの(曜日など)。文全体が一致したときだけ置き換える */
 export const EN_WHOLE: Record<string, string> = {

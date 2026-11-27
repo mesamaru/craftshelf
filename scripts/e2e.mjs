@@ -424,6 +424,7 @@ await step("ファイルの比較で基準を替え、無いサーバーに作�
   await page.getByRole("button", { name: "設定ファイルを集める" }).click();
   await page.getByRole("button", { name: "↓ 次の違い" }).click();
   await page.locator(".diff-table tr.cur").waitFor();
+  await page.getByRole("button", { name: "列幅を調整" }).first().press("ArrowRight");
   await page.getByRole("button", { name: "基準にする" }).click();
   await page.locator(".diff-table th").first().filter({ hasText: "alpha" }).waitFor(); // alpha が左(基準)に
   await page.getByRole("button", { name: "‹ ファイルの一覧" }).click();

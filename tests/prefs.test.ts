@@ -173,3 +173,12 @@ describe("画面の小さな設定(ライブラリの並び順など)", () => {
     await expect(prefs.setUi(new Headers({ "x-api-key": "cs_wrongwrongwrong" }), {})).rejects.toMatchObject({ status: 401 });
   });
 });
+
+describe("はじめの設定ガイドの閉じた・使わない", () => {
+  it("アカウントに覚える。知らない手順の名前・形は捨てる", async () => {
+    const a = t.headers(await t.signUp("Ui S", "ui-s@example.com"));
+    expect(await prefs.setUi(a, { setup: { closed: true, skip: ["storage", "storage", "BAD!", 3] } })).toEqual({ setup: { closed: true, skip: ["storage"] } });
+    expect(await prefs.setUi(a, { lang: "en" })).toEqual({ setup: { closed: true, skip: ["storage"] }, lang: "en" });
+    expect(await prefs.setUi(a, { lang: "fr" })).toMatchObject({ lang: "en" });
+  });
+});

@@ -5,11 +5,14 @@ import { listBackups } from "./backup-api";
 import { notifySettings } from "./events-api";
 import type { libraryCatalog } from "./library-api";
 import { OPEN_ADD } from "./shell";
+import { saveMyUi } from "./prefs-api";
+import { loadAppState } from "./session";
+import { forgetShared } from "./shared";
 import { Btn, Icon, Info } from "./ui";
 
 type Catalog = Awaited<ReturnType<typeof libraryCatalog>>;
 
-// はじめの設定(v02 と同じ。管理者だけ。ライブラリの上と、設定の「はじめの設定」の 1 つだけ): 保存先・アドオン・サーバー・バックアップ・通知。「あとで」「使わない」とどこまで閉じたかは、この端末に残す
+// はじめの設定(v02 と同じ。管理者だけ。ライブラリの上と、設定の「はじめの設定」の 1 つだけ): 保存先・アドオン・サーバー・バックアップ・通知。「あとで」「使わない」とどこまで閉じたかは、アカウントとこの端末に残す(0.04.25 から。アカウントのものを先に使う)
 const SETUP = "craftshelf.setup";
 type SetupState = { closed?: boolean; skip?: string[] };
 type Step = { k: string; t: string; done: boolean; later?: string; to?: string; s?: string; go?: string; info?: string };
@@ -22,12 +25,17 @@ export function SetupCard({ cat, local, pinned }: { cat: Catalog; local: boolean
   const [notified, setNotified] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    try { setSt(JSON.parse(localStorage.getItem(SETUP) ?? "{}")); } catch { setSt({}); }
+    const here = (() => { try { return JSON.parse(localStorage.getItem(SETUP) ?? "{}") as SetupState; } catch { return {}; } })();
+    loadAppState().then((a) => setSt(a.user?.ui?.setup ?? here), () => setSt(here));
     if (local) backups().then((b) => setBackup(b.schedule.enabled), () => {});
     notify().then((n) => setNotified(n.configured), () => {});
   }, [local]);
   if (!st || (st.closed && !pinned)) return null;
-  const save = (s: SetupState) => { setSt(s); try { localStorage.setItem(SETUP, JSON.stringify(s)); } catch {} };
+  const save = (s: SetupState) => {
+    setSt(s);
+    try { localStorage.setItem(SETUP, JSON.stringify(s)); } catch {}
+    saveMyUi({ data: { setup: s } }).then(() => forgetShared("app-state"), () => {}); // 覚えられなくても、この端末には残る
+  };
   const skip = (k: string) => save({ ...st, skip: [...(st.skip ?? []), k] });
   const skipped = (k: string) => !!st.skip?.includes(k);
   const steps = ([

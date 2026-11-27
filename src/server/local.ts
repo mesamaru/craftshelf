@@ -51,7 +51,7 @@ export function detectFromJar(name: string): { platform: Platform | null; mcVers
   const platform: Platform | null = n.includes("purpur") ? "purpur" : n.includes("folia") ? "folia" : n.includes("paper") ? "paper"
     : n.includes("spigot") || n.includes("craftbukkit") ? "spigot" : n.includes("velocity") ? "velocity"
     : n.includes("waterfall") || n.includes("bungee") ? "bungeecord" : n.includes("neoforge") ? "neoforge" : n.includes("forge") ? "forge"
-    : n.includes("quilt") ? "quilt" : n.includes("fabric") ? "fabric" : null;
+    : n.includes("quilt") ? "quilt" : n.includes("fabric") ? "fabric" : n.includes("sponge") ? "sponge" : null;
   const proxy = platform === "velocity" || platform === "bungeecord";
   const v = proxy ? null : n.match(/(?:mc\.?|[-_])((?:1\.\d{1,2}|\d{2}\.\d{1,2})(?:\.\d{1,2})?)(?=[-_.]|$)/)?.[1] ?? null;
   return { platform, mcVersion: v && MC_VERSION.test(v) ? v : null };

@@ -10,6 +10,7 @@ export const PLATFORMS = {
   quilt: { label: "Quilt", dir: "mods", type: "mod", loaders: ["quilt", "fabric"] },
   forge: { label: "Forge", dir: "mods", type: "mod", loaders: ["forge"] },
   neoforge: { label: "NeoForge", dir: "mods", type: "mod", loaders: ["neoforge"] },
+  sponge: { label: "Sponge", dir: "mods", type: "plugin", loaders: ["sponge"] },
 } as const;
 
 export type Platform = keyof typeof PLATFORMS;

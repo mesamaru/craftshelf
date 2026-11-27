@@ -92,6 +92,7 @@ describe("jar の名前から種類とバージョン", () => {
     expect(detectFromJar("fabric-server-mc.1.21.1-loader.0.16.9-launcher.1.0.1.jar")).toEqual({ platform: "fabric", mcVersion: "1.21.1" });
     expect(detectFromJar("purpur-26.3-2400.jar")).toEqual({ platform: "purpur", mcVersion: "26.3" });
     expect(detectFromJar("velocity-3.4.0.jar")).toEqual({ platform: "velocity", mcVersion: null });
+    expect(detectFromJar("spongevanilla-1.21.4.jar")).toEqual({ platform: "sponge", mcVersion: "1.21.4" });
     expect(detectFromJar("server.jar")).toEqual({ platform: null, mcVersion: null });
   });
 });

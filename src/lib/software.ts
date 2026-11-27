@@ -16,7 +16,7 @@ export const SOFTWARE = {
   fabric: { label: "Fabric", platform: "fabric", auto: true, page: "https://fabricmc.net/use/server/" },
   vanilla: { label: "Vanilla", platform: null, auto: true, page: "https://www.minecraft.net/en-us/download/server" },
   mohist: { label: "Mohist", platform: "forge", auto: true, page: "https://mohistmc.com/download" },
-  sponge: { label: "SpongeVanilla", platform: null, auto: true, page: "https://spongepowered.org/downloads/spongevanilla" },
+  sponge: { label: "SpongeVanilla", platform: "sponge", auto: true, page: "https://spongepowered.org/downloads/spongevanilla" },
   forge: { label: "Forge", platform: "forge", auto: false, page: "https://files.minecraftforge.net/" },
   neoforge: { label: "NeoForge", platform: "neoforge", auto: false, page: "https://neoforged.net/" },
   quilt: { label: "Quilt", platform: "quilt", auto: false, page: "https://quiltmc.org/en/install/server/" },

@@ -391,6 +391,23 @@ await step("サーバーの一覧を並べ替え・絞り込める", async () =>
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
+// 検証用から本番へ: 反映した先を覚え、概要の「やること」に出す(v02 と同じ)
+await step("検証用から本番へ反映した先を覚え、「やること」に出す", async () => {
+  if (!e2eDir) return console.log("     (フォルダのサーバーは自分用の版だけ)");
+  await page.goto(base + "/servers");
+  await page.locator(".srv-side a.row", { hasText: "alpha" }).first().click();
+  await page.getByRole("tab", { name: "設定" }).click();
+  await page.getByText("検証用から本番へ反映", { exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.locator("label.row", { hasText: "Beta" }).locator("input").check();
+  await sheet.getByRole("button", { name: "選んだ 1 台へ反映" }).click();
+  await page.getByRole("button", { name: "反映", exact: true }).click(); // 確かめのダイアログ
+  await sheet.getByText("変えるものはありませんでした。").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "概要" }).click();
+  await page.getByText("検証した構成を本番へ広げる").waitFor();
+});
+
 // ファイルの比較: 基準を替える・次の違いへ移る・無いサーバーに基準の中身で作る
 await step("ファイルの比較で基準を替え、無いサーバーに作れる", async () => {
   if (!e2eDir) return console.log("     (フォルダのサーバーは自分用の版だけ)");

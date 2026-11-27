@@ -44,6 +44,10 @@ export const moveLocalServer = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().min(1).max(64), rootDir: z.string().min(1).max(1000) }))
   .handler(async ({ data }) => (await svc()).moveLocal(headers(), data.id, data.rootDir));
 
+export const setStageTargets = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().min(1).max(64), targets: z.array(z.string().max(64)).max(200) }))
+  .handler(async ({ data }) => (await svc()).setStageTargets(headers(), data.id, data.targets));
+
 export const setPingAddress = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().min(1).max(64), address: z.string().max(300) }))
   .handler(async ({ data }) => (await svc()).setPingAddress(headers(), data.id, data.address));

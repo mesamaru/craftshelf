@@ -689,6 +689,38 @@ export async function maybeImportV02Schedules(db: Db, opts: { v02Dir: string; v0
   }
 }
 
+// 検証用サーバーの反映先(0.04.29 から。v02 の servers.stage_targets = v02 のサーバーの番号の並び)。問い合わせのアドレスの取り込みのあとで一度だけ。
+// v03 で決め直したもの(空でないもの)は変えない
+export const stageReportPath = (v03Dir: string) => join(v03Dir, "import-v02-stage.json");
+
+export async function maybeImportV02Stages(db: Db, opts: { v02Dir: string; v03Dir: string; dataDir?: string }): Promise<{ at: string; servers: string[] } | null> {
+  const dbFile = join(opts.v02Dir, "index.db");
+  if (!existsSync(dbFile) || !existsSync(addressReportPath(opts.v03Dir)) || existsSync(stageReportPath(opts.v03Dir))) return null;
+  const v02 = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    const report = { at: new Date().toISOString(), servers: [] as string[] };
+    const rows = has(v02, "servers", "stage_targets") ? all(v02, "SELECT * FROM servers ORDER BY id") : [];
+    const byId = new Map(rows.map((s) => [Number(s.id), s]));
+    for (const s of rows) {
+      let ids: unknown = [];
+      try { ids = JSON.parse(str(s.stage_targets) || "[]"); } catch { /* 読めなければ飛ばす */ }
+      if (!Array.isArray(ids) || !ids.length) continue;
+      const to: string[] = [];
+      for (const n of ids) { const t = byId.get(Number(n)); if (t) to.push(...(await v03ServerIds(db, t, opts))); }
+      if (!to.length) continue;
+      for (const serverId of await v03ServerIds(db, s, opts)) {
+        await db.update(schema.server).set({ stageTargets: JSON.stringify([...new Set(to)].filter((x) => x !== serverId).sort()) })
+          .where(and(eq(schema.server.id, serverId), eq(schema.server.stageTargets, "[]")));
+      }
+      report.servers.push(str(s.name));
+    }
+    writeFileSync(stageReportPath(opts.v03Dir), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
+    return report;
+  } finally {
+    v02.close();
+  }
+}
+
 // 問い合わせのアドレス(0.04.14 から。v02 の servers.address)。サーバーごとの予約の取り込みのあとで一度だけ(前に取り込んだパネルも、次の起動で)。
 // 読めないアドレス・v03 で決め直したもの(空でないもの)は変えない
 export const addressReportPath = (v03Dir: string) => join(v03Dir, "import-v02-address.json");

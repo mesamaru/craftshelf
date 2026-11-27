@@ -123,7 +123,8 @@ function ServerPage() {
       <Tabs label="サーバーの画面" value={shown} options={tabs} onChange={go} />
       {shown === "overview" && <Overview {...addons} st={st} state={state} control={control} server={server} soft={soft} onPower={() => refresh(server.id)}
         onSoftware={() => setSheet("software")} onProfile={() => setSheet("profile")} canProfile={perms.update} onTab={go}
-        onSetup={server.kind === "local" && perms.update && perms.admin ? () => { go("settings"); setSheet("control"); } : undefined} />}
+        onSetup={server.kind === "local" && perms.update && perms.admin ? () => { go("settings"); setSheet("control"); } : undefined}
+        stage={server.stageTargets} onPromote={perms.edit ? () => { go("settings"); setSheet("promote"); } : undefined} />}
       {shown === "addons" && <Addons {...addons} onProfile={() => setSheet("profile")} canProfile={perms.update} />}
       {shown === "files" && (files === null ? <p className="muted">読み込んでいます…</p> : files ? <Files id={server.id} />
         : <section className="group"><div className="row muted">設定ファイルを見る・直すのは、チームの管理者とオーナーだけです(チームの設定で、編集者にも許せます)。</div></section>)}
@@ -181,8 +182,9 @@ type AddonProps = {
 };
 
 // 概要: 起動・再起動・停止、人数・CPU・メモリ・応答、やること(押すと直せる)、最近の変更
-function Overview({ st, state, control, server, soft, onPower, onSoftware, onTab, onSetup, ...a }:
-  AddonProps & { st: Status | null; state: string; control: boolean; server: { id: string; name: string }; soft: SoftInfo | string | null; onPower: () => void; onSoftware: () => void; onTab: (t: Tab) => void; onSetup?: () => void }) {
+function Overview({ st, state, control, server, soft, onPower, onSoftware, onTab, onSetup, stage, onPromote, ...a }:
+  AddonProps & { st: Status | null; state: string; control: boolean; server: { id: string; name: string }; soft: SoftInfo | string | null; onPower: () => void; onSoftware: () => void; onTab: (t: Tab) => void; onSetup?: () => void;
+    stage: { id: string; name: string }[]; onPromote?: () => void }) {
   const run = useServerFn(updateServers);
   const install = useServerFn(installMod);
   const [busy, setBusy] = useState("");
@@ -219,7 +221,8 @@ function Overview({ st, state, control, server, soft, onPower, onSoftware, onTab
   }, [a.id, control]);
   const worldDays = world?.at ? Math.floor((Date.now() - Date.parse(world.at)) / 86_400_000) : null;
   const worldOld = !!world && (worldDays === null || worldDays > 7);
-  const todo = (worldOld ? 1 : 0) + (mcGap ? 1 : 0) + (a.profile && a.updates && n > 0 ? 1 : 0) + (a.deps?.missing.length ?? 0) + (a.deps?.unmet.length ?? 0) + (info?.update ? 1 : 0) + (a.profile ? 0 : 1);
+  const promote = !!onPromote && stage.length > 0; // 検証した構成を本番へ広げる(v02 と同じ)
+  const todo = (promote ? 1 : 0) + (worldOld ? 1 : 0) + (mcGap ? 1 : 0) + (a.profile && a.updates && n > 0 ? 1 : 0) + (a.deps?.missing.length ?? 0) + (a.deps?.unmet.length ?? 0) + (info?.update ? 1 : 0) + (a.profile ? 0 : 1);
   return (
     <>
       {control && <Power server={server} state={state} onPower={onPower} onSetup={onSetup} />}
@@ -285,6 +288,13 @@ function Overview({ st, state, control, server, soft, onPower, onSoftware, onTab
                   {busy === `dep:${d.projectId}` ? "入れています…" : "入れる"}</Btn>}
               </div>
             ))}
+            {promote && (
+              <Row onClick={onPromote}>
+                <span className="badge upd">反映</span>
+                <span className="mid"><span className="ttl">検証した構成を本番へ広げる</span><span className="sub" translate="no">{`${stage.map((s) => s.name).join("、")} へ`}</span></span>
+                <span className="chev" aria-hidden="true">›</span>
+              </Row>
+            )}
             {worldOld && (
               <Row onClick={() => onTab("backup")}>
                 <span className="badge upd">保存</span>

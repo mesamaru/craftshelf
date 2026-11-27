@@ -39,6 +39,8 @@ export const server = pgTable(
     updateNotice: text("update_notice").notNull().default(""),
     // 人数・バージョンを問い合わせるアドレス(0.04.14 から。「host」か「host:port」。空なら Pterodactyl の割り当て・127.0.0.1 から決める)
     pingAddress: text("ping_address").notNull().default(""),
+    // 検証用サーバーから構成を反映する先(0.04.29 から。サーバーの ID の JSON の配列。v02 の stage_targets)
+    stageTargets: text("stage_targets").notNull().default("[]"),
   },
   (t) => [
     index("server_team_idx").on(t.teamId),

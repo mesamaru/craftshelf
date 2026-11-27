@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { setProfile } from "./library-api";
-import { localSettings, listServers, removeServer, renameServer, serverAssignments, moveLocalServer, setLocalSettings, setPingAddress, setServerAssignment, testRcon } from "./servers-api";
+import { localSettings, listServers, removeServer, renameServer, serverAssignments, moveLocalServer, setLocalSettings, setPingAddress, setServerAssignment, setStageTargets, testRcon } from "./servers-api";
 import { copyServer, setAutoUpdate } from "./sets-api";
 import { detectSoftware, installSoftware, rollbackSoftware, setSoftware, softwareBuilds, softwareInfo, updateSoftware } from "./software-api";
 import { SOFTWARE, SOFTWARE_IDS } from "./software";
@@ -20,7 +20,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "うまくい�
 export type SettingKey = "name" | "address" | "software" | "schedule" | "control" | "members" | "profile" | "promote";
 export type SoftInfo = Awaited<ReturnType<typeof softwareInfo>>;
 export type Perms = { update: boolean; edit: boolean; admin: boolean; remove: boolean };
-type Detail = { id: string; name: string; kind: string; profile: { platform: string; mcVersion: string | null } | null; autoUpdate: boolean; pingAddress: string };
+type Detail = { id: string; name: string; kind: string; profile: { platform: string; mcVersion: string | null } | null; autoUpdate: boolean; pingAddress: string;
+  stageTargets: { id: string; name: string }[]; stagedFrom: { id: string; name: string }[] };
 
 export const DAY_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
 export const CONTROL_LABEL: Record<string, string> = { none: "このパネルからはしない", command: "コマンドを実行する", docker: "Docker のコンテナ" };
@@ -85,7 +86,12 @@ export function SettingsRows({ server, perms, soft, version, onOpen }: { server:
           <label className="row">
             <span className="mid"><span className="ttl">自動更新</span><span className="sub">6 時間ごとに、新しい版があれば入れる</span></span>
             <input type="checkbox" className="switch" checked={server.autoUpdate} disabled={busy} aria-label="自動更新"
-              onChange={(e) => { const on = e.target.checked; run(async () => { await setAuto({ data: { serverId: server.id, on } }); await router.invalidate(); }); }} />
+              onChange={async (e) => {
+                const on = e.target.checked;
+                // 検証用サーバーからの反映先は、自動更新をオンにすると検証の前に更新される(v02 と同じく確かめる)
+                if (on && server.stagedFrom.length && !(await confirmDialog({ message: `このサーバーは、検証用サーバー(${server.stagedFrom.map((s) => s.name).join("、")})からの反映先です。自動更新をオンにすると、検証の前に更新されます。オンにしますか?`, ok: "オンにする" }))) return;
+                run(async () => { await setAuto({ data: { serverId: server.id, on } }); await router.invalidate(); });
+              }} />
           </label>
         ) : <div className="row"><span className="mid"><span className="ttl">自動更新</span></span><span className="trail">{server.autoUpdate ? "オン" : "オフ"}</span></div>)}
         {p && schedule && (perms.update || schedule.mode !== "off") && row("schedule", "更新の予約", scheduleText(schedule))}
@@ -126,7 +132,7 @@ export function SettingSheet({ kind, server, perms, soft, reloadSoft, onChanged,
       {kind === "control" && <LocalControl id={server.id} onSaved={onChanged} />}
       {kind === "members" && <Members id={server.id} onSaved={onChanged} />}
       {kind === "profile" && <Profile id={server.id} profile={server.profile} editable={perms.update} onSaved={onChanged} />}
-      {kind === "promote" && <CopyServers id={server.id} name={server.name} onDone={onChanged} />}
+      {kind === "promote" && <CopyServers id={server.id} name={server.name} remembered={server.stageTargets.map((s) => s.id)} onDone={onChanged} />}
     </Sheet>
   );
 }
@@ -294,12 +300,15 @@ export function CopyModeRow({ mode, onChange, disabled, label = "そろえ方" }
 }
 
 // 検証用から本番へ反映: このサーバーの構成を、選んだほかのサーバーへそろえる
-function CopyServers({ id, name, onDone }: { id: string; name: string; onDone: () => void }) {
+function CopyServers({ id, name, remembered, onDone }: { id: string; name: string; remembered: string[]; onDone: () => void }) {
   const load = useServerFn(listServers);
   const copy = useServerFn(copyServer);
+  const saveTargets = useServerFn(setStageTargets);
+  const router = useRouter();
+  const [remember, setRemember] = useState(true); // 反映先として覚える(次から選んだ状態で開き、概要の「やること」に出す)
   const [others, setOthers] = useState<{ id: string; name: string }[] | null>(null);
   const [mode, setMode] = useState<CopyMode>("add");
-  const [to, setTo] = useState<Set<string>>(new Set());
+  const [to, setTo] = useState<Set<string>>(() => new Set(remembered));
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<Awaited<ReturnType<typeof copyServer>> | null>(null);
   const [error, setError] = useState("");
@@ -313,6 +322,7 @@ function CopyServers({ id, name, onDone }: { id: string; name: string; onDone: (
     setResults(null);
     try {
       setResults(await copy({ data: { from: id, to: [...to], mode } }));
+      if (remember) { await saveTargets({ data: { id, targets: [...to] } }); await router.invalidate(); }
       onDone();
     } catch (e) {
       setError(message(e));
@@ -327,6 +337,9 @@ function CopyServers({ id, name, onDone }: { id: string; name: string; onDone: (
       </p>
       <section className="group">
         <CopyModeRow mode={mode} onChange={setMode} label="反映するときのそろえ方" />
+        <label className="row"><span className="mid"><span className="ttl">反映先として覚える</span><span className="sub">次から選んだ状態で開き、概要の「やること」に出します</span></span>
+          <input type="checkbox" className="switch" checked={remember} onChange={(e) => setRemember(e.target.checked)} aria-label="反映先として覚える" /></label>
+        {remembered.length > 0 && <button type="button" className="row link" disabled={busy} onClick={async () => { await saveTargets({ data: { id, targets: [] } }); await router.invalidate(); onDone(); }}>覚えた反映先を忘れる</button>}
         {others.map((o) => (
           <label className="row" key={o.id}>
             <input type="checkbox" className="ck" checked={to.has(o.id)}

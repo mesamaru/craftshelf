@@ -9,7 +9,7 @@ import { eq, inArray } from "drizzle-orm";
 import { signupOpen } from "~/server/auth";
 import { addonSet, addonSetItem, libraryFile, libraryItem, localServer, pteroConnection, server, serverProfile, storageTarget } from "~/server/db/schema";
 import * as schema from "~/server/db/schema";
-import { maybeImportV02, maybeImportV02AutoUpdate, maybeImportV02Backups, maybeImportV02Channels, maybeImportV02Deps, maybeImportV02Kinds, maybeImportV02Library, maybeImportV02Perms, maybeImportV02Pins, maybeImportV02Prefs, maybeImportV02Saved, maybeImportV02Schedules, maybeImportV02Shares, maybeImportV02Addresses, maybeImportV02Ui, maybeImportV02SetDescriptions, maybeImportV02Notes, maybeImportV02Software, type ImportReport } from "~/server/import-v02";
+import { maybeImportV02, maybeImportV02AutoUpdate, maybeImportV02Backups, maybeImportV02Channels, maybeImportV02Deps, maybeImportV02Kinds, maybeImportV02Library, maybeImportV02Perms, maybeImportV02Pins, maybeImportV02Prefs, maybeImportV02Saved, maybeImportV02Schedules, maybeImportV02Shares, maybeImportV02Addresses, maybeImportV02Stages, maybeImportV02Ui, maybeImportV02SetDescriptions, maybeImportV02Notes, maybeImportV02Software, type ImportReport } from "~/server/import-v02";
 import { totpCode } from "~/server/legacy";
 import { shareService } from "~/server/shares";
 import { open } from "~/server/secrets";
@@ -75,6 +75,8 @@ function makeV02(dir: string) {
   d.exec("ALTER TABLE servers ADD COLUMN address TEXT NOT NULL DEFAULT ''"); // 問い合わせのアドレス
   d.exec("UPDATE servers SET address='mc.example.com:25570' WHERE identifier='abcd1234'");
   d.exec("UPDATE servers SET address='not a host' WHERE identifier='local-1'");
+  d.exec("ALTER TABLE servers ADD COLUMN stage_targets TEXT NOT NULL DEFAULT '[]'"); // 検証用サーバーの反映先
+  d.exec("UPDATE servers SET stage_targets=(SELECT '[' || id || ']' FROM servers WHERE identifier='local-1') WHERE identifier='abcd1234'");
   set.run("backup_target_id", "1");
   set.run("backup_keep", "7");
   // 保存先: 1 = パネルの中 / 2 = SMB(v03 はまだつなげない)。自作は 1 に、NASだけ は 2 にだけ版がある
@@ -337,6 +339,17 @@ describe("v02 の問い合わせのアドレスの取り込み", () => {
     expect(rows.find((x) => x.name === "家のサーバー")?.a).toBe("");
     expect(await maybeImportV02Addresses(t.db, { v02Dir, v03Dir, dataDir: v03Dir })).toBeNull();
     expect(fileHash(join(v02Dir, "index.db"))).toBe(v02Hash);
+  });
+});
+
+describe("v02 の検証用サーバーの反映先の取り込み", () => {
+  it("v02 のサーバーの番号を v03 のサーバーに置き換えて引き継ぐ。一度だけ", async () => {
+    const r = (await maybeImportV02Stages(t.db, { v02Dir, v03Dir, dataDir: v03Dir }))!;
+    expect(r.servers).toEqual(["サバイバル"]);
+    const rows = await t.db.select({ id: server.id, name: server.name, st: server.stageTargets }).from(server);
+    const home = rows.find((x) => x.name === "家のサーバー")!;
+    expect(JSON.parse(rows.find((x) => x.name === "サバイバル")!.st)).toEqual([home.id]);
+    expect(await maybeImportV02Stages(t.db, { v02Dir, v03Dir, dataDir: v03Dir })).toBeNull();
   });
 });
 

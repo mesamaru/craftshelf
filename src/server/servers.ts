@@ -477,6 +477,17 @@ export function serverService(deps: Deps) {
         detail: { none: "設定しない", command: "コマンド", docker: `Docker(${container})` }[input.control] });
     },
 
+    /** 検証用サーバーから構成を反映する先を覚える(v02 の stage_targets。チームのほかのサーバーだけ) */
+    async setStageTargets(headers: Headers, id: string, targets: string[]) {
+      const who = await requireTeam(auth, headers, { server: ["update"] });
+      await needServerAccess(deps, who, id);
+      const team = new Set((await db.select({ id: server.id }).from(server).where(eq(server.teamId, who.teamId))).map((s) => s.id));
+      if (!team.has(id)) throw new HttpError(404, "サーバーが見つかりません");
+      const list = [...new Set(targets)].filter((t) => t !== id && team.has(t)).sort();
+      await db.update(server).set({ stageTargets: JSON.stringify(list) }).where(eq(server.id, id));
+      return { targets: list };
+    },
+
     /** 人数・バージョンを問い合わせるアドレスを決める(空なら自動。「host」か「host:port」) */
     async setPingAddress(headers: Headers, id: string, address: string) {
       const who = await requireTeam(auth, headers, { server: ["update"] });

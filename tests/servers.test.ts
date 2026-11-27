@@ -123,6 +123,12 @@ describe("Pterodactyl パネル", () => {
     expect((await svc.listServers(owner)).find((s) => s.id === serverId)?.name).toBe("ロビー");
   });
 
+  it("検証用サーバーの反映先を覚える(チームのほかのサーバーだけ。自分・知らない ID は捨てる)", async () => {
+    expect(await code(svc.setStageTargets(viewer, serverId, []))).toBe(403);
+    expect(await code(svc.setStageTargets(outsider, serverId, []))).toBe(404);
+    expect(await svc.setStageTargets(owner, serverId, [serverId, "nope"])).toEqual({ targets: [] });
+  });
+
   it("問い合わせのアドレスを決められる(空なら自動)。読めないアドレスは断る", async () => {
     expect(await code(svc.setPingAddress(viewer, serverId, "mc.example.com"))).toBe(403);
     expect(await code(svc.setPingAddress(outsider, serverId, "mc.example.com"))).toBe(404);

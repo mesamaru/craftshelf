@@ -1346,7 +1346,13 @@ export function libraryService(deps: Deps) {
       const who = await requireTeam(auth, headers);
       const { teamId } = who;
       const { row } = await serverOf(deps, who, id);
-      return { id: row.id, name: row.name, kind: row.kind, profile: await profileOf(row.id), sources: await sourcesOf(teamId), autoUpdate: row.autoUpdate, pingAddress: row.pingAddress };
+      // 検証用から本番へ: このサーバーの反映先と、このサーバーを反映先にしている検証用サーバー(v02 の stage_targets・staged_from)
+      const ids = (s: string) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; } catch { return []; } };
+      const scope = await serverScope(deps, who); // 割り当てられていないサーバーの名前は出さない
+      const team = (await db.select({ id: server.id, name: server.name, stage: server.stageTargets }).from(server).where(eq(server.teamId, teamId))).filter((s) => !scope || scope.has(s.id));
+      const stageTargets = team.filter((s) => ids(row.stageTargets).includes(s.id)).map(({ id, name }) => ({ id, name }));
+      const stagedFrom = team.filter((s) => ids(s.stage).includes(row.id)).map(({ id, name }) => ({ id, name }));
+      return { id: row.id, name: row.name, kind: row.kind, profile: await profileOf(row.id), sources: await sourcesOf(teamId), autoUpdate: row.autoUpdate, pingAddress: row.pingAddress, stageTargets, stagedFrom };
     },
 
     /** サーバーの種類(paper・fabric など)とバージョンを決める */

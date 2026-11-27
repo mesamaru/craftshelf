@@ -101,12 +101,18 @@ async function build() {
     } catch (e) {
       console.error("[v02] サーバーごとの予約の取り込みに失敗しました(v02 のデータはそのままです):", e);
     }
-    const { maybeImportV02Addresses } = await import("./import-v02");
+    const { maybeImportV02Addresses, maybeImportV02Stages } = await import("./import-v02");
     try {
       const r = await maybeImportV02Addresses(db, env);
       if (r?.servers.length) console.log(`[v02] 問い合わせのアドレスを引き継ぎました: ${r.servers.join("、")}`);
     } catch (e) {
       console.error("[v02] 問い合わせのアドレスの取り込みに失敗しました(v02 のデータはそのままです):", e);
+    }
+    try {
+      const r = await maybeImportV02Stages(db, env);
+      if (r?.servers.length) console.log(`[v02] 検証用サーバーの反映先を引き継ぎました: ${r.servers.join("、")}`);
+    } catch (e) {
+      console.error("[v02] 検証用サーバーの反映先の取り込みに失敗しました(v02 のデータはそのままです):", e);
     }
     const { maybeImportV02Channels } = await import("./import-v02");
     try {

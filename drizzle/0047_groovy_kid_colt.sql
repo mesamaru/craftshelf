@@ -1,0 +1,1 @@
+ALTER TABLE "server" ADD COLUMN "stage_targets" text DEFAULT '[]' NOT NULL;

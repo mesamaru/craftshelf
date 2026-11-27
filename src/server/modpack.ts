@@ -90,7 +90,8 @@ export function modpackService(deps: Deps) {
 
   return {
     /** Modパック(.mrpack・CurseForge の zip)を読み、入っている Mod をライブラリに載せて、同じ名前のセットを作る(編集者以上) */
-    async import(headers: Headers, filename: string, data: Uint8Array, serverId?: string) {
+    // opts.noSet = セットを作らない(ライブラリに載せるだけ)、opts.client = クライアント専用の Mod も載せる(.mrpack の env.server が unsupported のもの)。v02 の取り込みの選択肢
+    async import(headers: Headers, filename: string, data: Uint8Array, serverId?: string, opts: { noSet?: boolean; client?: boolean } = {}) {
       const who = await requireTeam(auth, headers, { library: ["edit"] });
       const { teamId, user } = who;
       // 設定ファイルを書き込むのは管理者以上(設定ファイルを直すのと同じ)。先に確かめる
@@ -111,7 +112,7 @@ export function modpackService(deps: Deps) {
           name = `${idx.name || stem} ${idx.versionId || ""}`.trim();
           const files = ((idx.files ?? []) as { path?: string; hashes?: { sha1?: string }; env?: { server?: string } }[])
             .filter((f) => typeof f.path === "string" && f.path.startsWith("mods/") && !f.path.includes(".."));
-          const server = files.filter((f) => f.env?.server !== "unsupported");
+          const server = opts.client ? files : files.filter((f) => f.env?.server !== "unsupported");
           skipped = files.length - server.length;
           const found = await fromSource(() => tools.modrinth.byHashes(server.map((f) => String(f.hashes?.sha1 ?? "")).filter(Boolean)));
           for (const f of server) {
@@ -148,19 +149,21 @@ export function modpackService(deps: Deps) {
       const adding = known.filter((e) => !have.has(`${e.source}:${e.projectId}`)).length;
       if (n + adding > LIBRARY_LIMITS.itemsPerTeam) throw new HttpError(400, `ライブラリに登録できるのは ${LIBRARY_LIMITS.itemsPerTeam} 件までです`);
       const [{ c }] = await db.select({ c: count() }).from(addonSet).where(eq(addonSet.teamId, teamId));
-      if (c >= SET_LIMITS.setsPerTeam) throw new HttpError(400, `セットは ${SET_LIMITS.setsPerTeam} 個まで作れます`);
+      if (!opts.noSet && c >= SET_LIMITS.setsPerTeam) throw new HttpError(400, `セットは ${SET_LIMITS.setsPerTeam} 個まで作れます`);
 
       const itemIds: string[] = [];
       for (const e of known) {
         const info = (e.source === "modrinth" ? mr : cf).get(e.projectId)!;
         itemIds.push(await tools.remember(teamId, user.id, e.source, e.projectId, { ...info, title: info.title || e.projectId, projectType: "mod" }));
       }
-      const setId = randomUUID();
-      await db.insert(addonSet).values({ id: setId, teamId, name: name.slice(0, 60) || "Modパック", createdBy: user.id });
-      const inSet = [...new Set(itemIds)].slice(0, SET_LIMITS.itemsPerSet);
-      if (inSet.length) await db.insert(addonSetItem).values(inSet.map((itemId) => ({ setId, itemId })));
+      const setId = opts.noSet ? null : randomUUID();
+      const inSet = [...new Set(itemIds)].slice(0, opts.noSet ? itemIds.length : SET_LIMITS.itemsPerSet);
+      if (setId) {
+        await db.insert(addonSet).values({ id: setId, teamId, name: name.slice(0, 60) || "Modパック", createdBy: user.id });
+        if (inSet.length) await db.insert(addonSetItem).values(inSet.map((itemId) => ({ setId, itemId })));
+      }
       // 取り込んだあとは、ライブラリの同じ名前の項目がそのまま使われる(足しただけ)
-      await record({ teamId, userId: user.id, kind: "sets", action: "Modパックから作る", target: name, detail: `${inSet.length} 件${missing.length ? `・見つからないもの ${missing.length} 件` : ""}` });
+      await record({ teamId, userId: user.id, kind: "sets", action: setId ? "Modパックから作る" : "Modパックからライブラリに載せる", target: name, detail: `${inSet.length} 件${missing.length ? `・見つからないもの ${missing.length} 件` : ""}` });
       const overrides = target ? await writeOverrides(target, data, texts.has("modrinth.index.json") ? null : (() => {
         try { return String(JSON.parse(texts.get("manifest.json")!).overrides || "overrides"); } catch { return "overrides"; }
       })(), user.id) : null;
@@ -195,7 +198,7 @@ export function modpackService(deps: Deps) {
       const st = packOf(i.pack);
       const used = { id: file.id, number: file.number };
       await db.update(libraryItem).set({ pack: JSON.stringify({ used, latest: st?.latest && st.latest.id !== used.id ? st.latest : used }) }).where(eq(libraryItem.id, i.id));
-      const applied = serverId ? await setService(deps).apply(headers, r.setId, serverId) : null;
+      const applied = serverId && r.setId ? await setService(deps).apply(headers, r.setId, serverId) : null;
       return { ...r, version: file.number, applied };
     },
   };

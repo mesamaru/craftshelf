@@ -650,6 +650,8 @@ function Schedule({ editable }: { editable: boolean }) {
 // Modパック(.mrpack・CurseForge の zip)から、ライブラリとセットを作る
 function FromModpack({ onCreated, servers }: { onCreated: () => void; servers: { id: string; name: string }[] }) {
   const [server, setServer] = useState("");
+  const [noSet, setNoSet] = useState(false);
+  const [client, setClient] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -658,10 +660,10 @@ function FromModpack({ onCreated, servers }: { onCreated: () => void; servers: {
     setNote("");
     setError("");
     try {
-      const res = await fetch(`/api/modpack?filename=${encodeURIComponent(file.name)}${server ? `&server=${encodeURIComponent(server)}` : ""}`, { method: "POST", body: file });
+      const res = await fetch(`/api/modpack?filename=${encodeURIComponent(file.name)}${server ? `&server=${encodeURIComponent(server)}` : ""}${noSet ? "&noset=1" : ""}${client ? "&client=1" : ""}`, { method: "POST", body: file });
       const j = await res.json();
       if (!res.ok) throw new Error(j.message ?? "読み込めませんでした");
-      setNote(`セット「${j.name}」を作りました(${j.added} 件)${j.skipped ? `。サーバーでは動かないもの ${j.skipped} 件は飛ばしました` : ""}${j.missing.length ? `。見つからなかったもの: ${j.missing.join("、")}` : ""}${j.overrides ? `。設定ファイルを ${j.overrides.written} 個書き込みました` : ""}`);
+      setNote(`${j.setId ? `セット「${j.name}」を作りました` : `「${j.name}」をライブラリに載せました`}(${j.added} 件)${j.skipped ? `。サーバーでは動かないもの ${j.skipped} 件は飛ばしました` : ""}${j.missing.length ? `。見つからなかったもの: ${j.missing.join("、")}` : ""}${j.overrides ? `。設定ファイルを ${j.overrides.written} 個書き込みました` : ""}`);
       onCreated();
     } catch (e) {
       setError(message(e));
@@ -682,6 +684,8 @@ function FromModpack({ onCreated, servers }: { onCreated: () => void; servers: {
             </select>
           </div>
         )}
+        <label className="row"><span className="mid">セットを作らない(ライブラリに載せるだけ)</span><input type="checkbox" className="switch" checked={noSet} onChange={(e) => setNoSet(e.target.checked)} aria-label="セットを作らない" /></label>
+        <label className="row"><span className="mid">クライアント専用の Mod も載せる(.mrpack)</span><input type="checkbox" className="switch" checked={client} onChange={(e) => setClient(e.target.checked)} aria-label="クライアント専用の Mod も載せる" /></label>
         <label className="row link">
           {busy ? "読み込んでいます…" : "Modパックのファイル(.mrpack・CurseForge の zip)を選ぶ"}
           <input type="file" accept=".mrpack,.zip" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) send(f); }} />

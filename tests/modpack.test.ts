@@ -52,6 +52,14 @@ describe("Modpack", () => {
     expect(sets.map((s) => [s.name, s.items.map((i) => i.title)])).toEqual([["My Pack 1.0", ["Sodium"]]]);
   });
 
+  it("「セットを作らない」ならライブラリに載せるだけ。「クライアント専用も」なら飛ばさない", async () => {
+    const deps = { db: t.db, auth: t.auth, secret: SECRET, fetch: fake };
+    const before = (await setService(deps).list(owner)).length;
+    const r = await packs.import(owner, "pack.mrpack", mrpack, undefined, { noSet: true, client: true });
+    expect(r).toMatchObject({ setId: null, added: 1, skipped: 0, missing: ["unknown.jar", "menu.jar"] });
+    expect((await setService(deps).list(owner)).length).toBe(before);
+  });
+
   it("CurseForge の Modpack は API キーが要る。Modpack でないファイルは断る", async () => {
     const cf = makeZip({ "manifest.json": JSON.stringify({ name: "CF", version: "1", files: [{ projectID: 238222, fileID: 1 }] }) });
     expect(await code(packs.import(owner, "cf.zip", cf))).toBe(400);

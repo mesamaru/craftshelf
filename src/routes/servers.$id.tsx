@@ -1,11 +1,11 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { Link, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { LIBRARY_CHANGED } from "~/lib/library-add";
 import { useServerFn } from "@tanstack/react-start";
-import { identifyMods, libraryCatalog, serverChanges, undoChange, installMod, installedMods, modUpdates, removeMod, rollbackMod, searchMods, serverDetail, serverMissingDeps, setModEnabled, setModHold } from "~/lib/library-api";
+import { identifyMods, libraryCatalog, serverChanges, undoChange, installMod, installedMods, modUpdates, removeMod, rollbackMod, searchMods, serverDetail, serverMissingDeps, setModEnabled, setModHold, setProfile } from "~/lib/library-api";
 import { importServerFile } from "~/lib/uploads-api";
 import { ApplyResults } from "~/lib/apply-results";
-import { ITEM_TYPES, PLATFORMS, STATE_LABELS, kindLabel, kindsOf, supportOf } from "~/lib/platforms";
+import { ITEM_TYPES, MC_VERSION, PLATFORMS, STATE_LABELS, kindLabel, kindsOf, supportOf } from "~/lib/platforms";
 import { SupportBadge, type VArgs, VersionChooser, type VRow } from "~/lib/version-picker";
 import { AddonIcon } from "~/lib/type-icon";
 import { listServers, powerServer } from "~/lib/servers-api";
@@ -204,7 +204,13 @@ function Overview({ st, state, control, server, soft, onPower, onSoftware, onTab
     }
   };
   const info = typeof soft === "object" ? soft : null;
-  const todo = (a.profile && a.updates && n > 0 ? 1 : 0) + (a.deps?.missing.length ?? 0) + (a.deps?.unmet.length ?? 0) + (info?.update ? 1 : 0) + (a.profile ? 0 : 1);
+  // 問い合わせで分かった Minecraft のバージョン(「Paper 1.21.4」など)が、アドオンのバージョンと違えば、ワンクリックで合わせる(プロキシは除く)
+  const seen = p?.version.split(/\s+/).find((w) => MC_VERSION.test(w)) ?? "";
+  const proxy = a.profile?.platform === "velocity" || a.profile?.platform === "bungeecord";
+  const mcGap = a.profile && !proxy && seen && seen !== a.profile.mcVersion ? seen : "";
+  const router = useRouter();
+  const saveProfile = useServerFn(setProfile);
+  const todo = (mcGap ? 1 : 0) + (a.profile && a.updates && n > 0 ? 1 : 0) + (a.deps?.missing.length ?? 0) + (a.deps?.unmet.length ?? 0) + (info?.update ? 1 : 0) + (a.profile ? 0 : 1);
   return (
     <>
       {control && <Power server={server} state={state} onPower={onPower} onSetup={onSetup} />}
@@ -226,6 +232,17 @@ function Overview({ st, state, control, server, soft, onPower, onSoftware, onTab
                 <span className="badge upd">種類</span>
                 <span className="mid"><span className="ttl">種類が決まっていません</span><span className="sub">決めると、アドオンを探して入れられます</span></span>
                 {a.canProfile && <Btn kind="tint" sm onClick={a.onProfile}>決める</Btn>}
+              </div>
+            )}
+            {mcGap && a.profile && (
+              <div className="row">
+                <span className="badge upd">MC</span>
+                <span className="mid"><span className="ttl" translate="no">{`Minecraft ${mcGap} で動いています`}</span>
+                  <span className="sub">{`アドオンを探すときのバージョンは ${a.profile.mcVersion || "未設定"} です`}</span></span>
+                {a.canProfile && <Btn kind="tint" sm disabled={!!busy} onClick={() => act("mc", async () => {
+                  await saveProfile({ data: { id: a.id, platform: a.profile!.platform, mcVersion: mcGap } });
+                  await router.invalidate();
+                })}>{busy === "mc" ? "合わせています…" : `${mcGap} にする`}</Btn>}
               </div>
             )}
             {a.profile && !a.updates && <div className="row muted">更新を確かめています…</div>}

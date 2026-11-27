@@ -135,6 +135,13 @@ describe("アップロード", () => {
     expect((await up.files(owner, item.id))[0].mcVersions).toEqual([]);
   });
 
+  it("種類を決めて載せられる(jar はプラグイン・Mod だけ)", async () => {
+    const jar = makeZip({ "plugin.yml": "name: Forced\nversion: 1.0\nmain: a.B\n" }, false);
+    expect(await code(up.ingest(owner, "Forced-1.0.jar", jar, { type: "datapack" }))).toBe(400);
+    const r = await up.ingest(owner, "Forced-1.0.jar", jar, { type: "mod" });
+    expect(r).toMatchObject({ title: "Forced", projectType: "mod" });
+  });
+
   it("アップロードした版を、同じ名前の別の種類のアイテムへ分けられる。空になったアイテムは消える", async () => {
     const jar = makeZip({ "plugin.yml": "name: Mixed\nversion: 1.0\nmain: a.B\n" }, false);
     const r = await up.ingest(owner, "Mixed-1.0.jar", jar);

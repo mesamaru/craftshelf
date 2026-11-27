@@ -475,7 +475,7 @@ export function uploadService(deps: Deps) {
      * アップロードの本文を、パネルの一時フォルダに少しずつ書いてから取り込む(上限を超えたらそこでやめる)。
      * 書く前に権限を確かめる(ログインしていない人に、ディスクへ書かせない)
      */
-    async receive(headers: Headers, filename: string, body: WebStream<Uint8Array> | null) {
+    async receive(headers: Headers, filename: string, body: WebStream<Uint8Array> | null, type?: string) {
       await requireTeam(auth, headers, { library: ["edit"] });
       needLocal();
       if (!body) throw new HttpError(400, "ファイルが空です");
@@ -491,7 +491,7 @@ export function uploadService(deps: Deps) {
       });
       try {
         await pipeline(Readable.fromWeb(body), limit, createWriteStream(tmp));
-        return await this.ingest(headers, filename, tmp);
+        return await this.ingest(headers, filename, tmp, type ? { type } : {});
       } catch (e) {
         if (isHttpError(e)) throw e;
         throw new HttpError(400, "ファイルを受け取れませんでした(途中で切れました)");
@@ -505,7 +505,8 @@ export function uploadService(deps: Deps) {
      * 同じ中身のファイルは 2 度入れない。targetId を渡すと、その保存先に置く(保存先から取り込むとき)。
      * fromServer(サーバーの名前)を渡すと、そのサーバーから取り込んだもの(出どころ = server。操作の記録も「サーバーから取り込み」とサーバーの名前)
      */
-    async ingest(headers: Headers, filename: string, data: Uint8Array | string, opts: { targetId?: string | null; fromServer?: string } = {}) {
+    // opts.type: 種類を決めて載せる(読み取った種類の代わりに。jar はプラグインか Mod、zip・mrpack はそれ以外。v02 のアップロードの種類)
+    async ingest(headers: Headers, filename: string, data: Uint8Array | string, opts: { targetId?: string | null; fromServer?: string; type?: string } = {}) {
       const { teamId, user } = await requireTeam(auth, headers, { library: ["edit"] });
       needLocal();
       const size = typeof data === "string" ? statSync(data).size : data.byteLength;
@@ -523,6 +524,12 @@ export function uploadService(deps: Deps) {
           src.close();
         }
       } else info = analyze(data);
+      if (opts.type) {
+        if (!isItemType(opts.type) || jar !== (opts.type === "plugin" || opts.type === "mod")) {
+          throw new HttpError(400, jar ? "jar の種類は、プラグインか Mod にしてください" : "zip・mrpack の種類は、データパック・リソースパック・シェーダー・Modパックのどれかにしてください");
+        }
+        info = { ...info, projectType: opts.type, name: info.name || filename.replace(/[.][^.]+$/, "") } as typeof info;
+      }
       if (!info.projectType) {
         throw new HttpError(400, jar ? `${filename} はプラグイン・Mod として読めませんでした(plugin.yml・fabric.mod.json などがありません)`
           : `${filename} はデータパック・リソースパック・シェーダー・Modパックとして読めませんでした(pack.mcmeta・shaders/・modrinth.index.json などがありません)`);

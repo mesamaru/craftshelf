@@ -163,6 +163,7 @@ export async function droppedFiles(dt: DataTransfer): Promise<File[]> {
 /** ファイルを 1 つずつ送ってライブラリに載せる(「＋ 追加」のシートと、ライブラリの画面のドラッグ&ドロップの欄で使う) */
 export function useUploader() {
   const [busy, setBusy] = useState("");
+  const [type, setType] = useState(""); // 種類(空なら中身から読む)
   const [results, setResults] = useState<{ name: string; ok: boolean; text: string }[]>([]);
   const send = async (list: File[]) => {
     if (!list.length) {
@@ -173,7 +174,9 @@ export function useUploader() {
     for (const [i, f] of list.entries()) {
       setBusy(`送っています… ${i + 1} / ${list.length}`);
       try {
-        const res = await fetch(`/api/library/upload?filename=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+        // 決めた種類は、それに合う形のファイル(jar はプラグイン・Mod、zip・mrpack はそれ以外)にだけ使う
+        const t = type && /[.]jar$/i.test(f.name) === (type === "plugin" || type === "mod") ? type : "";
+        const res = await fetch(`/api/library/upload?filename=${encodeURIComponent(f.name)}${t ? `&type=${t}` : ""}`, { method: "POST", body: f });
         const j = await res.json();
         out.push(res.ok ? { name: f.name, ok: true, text: `${j.title} ${j.version}(${(ITEM_TYPES as Record<string, string>)[j.projectType] ?? j.projectType})` } : { name: f.name, ok: false, text: j.message });
       } catch {
@@ -188,7 +191,7 @@ export function useUploader() {
     const l = Array.from(files ?? []);
     if (l.length) send(folder ? l.filter(isAddon) : l);
   };
-  return { busy, results, send, pick, clear: () => setResults([]) };
+  return { busy, results, send, pick, clear: () => setResults([]), type, setType };
 }
 
 /** 送った結果の一覧 */
@@ -205,7 +208,7 @@ export function UploadResults({ results }: { results: { name: string; ok: boolea
 }
 
 function Upload() {
-  const { busy, results, send, pick } = useUploader();
+  const { busy, results, send, pick, type, setType } = useUploader();
   const [over, setOver] = useState(false);
   return (
     <>
@@ -219,6 +222,15 @@ function Upload() {
           <label className="btn sm">フォルダ<input type="file" multiple hidden disabled={!!busy} {...{ webkitdirectory: "" }} onChange={(e) => { pick(e.target.files, true); e.target.value = ""; }} /></label>
         </span>
       </div>
+      <section className="group">
+        <div className="row">
+          <span>種類</span>
+          <select className="trail" value={type} disabled={!!busy} onChange={(e) => setType(e.target.value)} aria-label="載せる種類">
+            <option value="">中身から読む</option>
+            {ITEM_TYPE_IDS.map((t) => <option key={t} value={t}>{ITEM_TYPES[t]}</option>)}
+          </select>
+        </div>
+      </section>
       <p className="muted small">jar・zip・mrpack、1 つ 1 GB まで
         <Info><span>配布元に無いプラグイン・Mod(jar)と、データパック・リソースパック・シェーダー・Modパック(zip・mrpack)を、ファイルのままライブラリに載せます。jar は中の plugin.yml・fabric.mod.json などから名前・版・動くサーバーの種類を、zip は pack.mcmeta・shaders/ などから種類を読み取り、同じ名前のものは新しい版として足します。置き場所は設定の「保存先」で決められます(1 つ 1 GB まで)。</span></Info>
       </p>

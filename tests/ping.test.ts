@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { handle, loadConf, makeClients } from "~/agent/main";
 import { HttpError } from "~/server/guard";
-import { gamePort, parseStatus, ping } from "~/server/mcping";
+import { gamePort, parseAddress, parseStatus, ping } from "~/server/mcping";
 import { isPublicAddress } from "~/server/net";
 import { serverService } from "~/server/servers";
 import { setup } from "./helpers";
@@ -89,5 +89,13 @@ describe("サーバーの状態に人数を出す", () => {
     const token = "ca_" + "a".repeat(43);
     const clients = makeClients(loadConf(JSON.stringify({ url: "https://x.example.com", token, servers: [{ key: "home", root }] })));
     expect(await handle(clients, "ping", { key: "home", host: "203.0.113.1", port: 1 })).toMatchObject({ online: 2 });
+  });
+});
+
+describe("問い合わせのアドレス", () => {
+  it("host か host:port(既定 25565)。読めないものは null", () => {
+    expect(parseAddress("mc.example.com")).toEqual({ host: "mc.example.com", port: 25565 });
+    expect(parseAddress(" mc.example.com:25570 ")).toEqual({ host: "mc.example.com", port: 25570 });
+    for (const s of ["", "a b", "x:0", "x:70000", "http://x", "x:1:2", "[::1]:25565"]) expect(parseAddress(s)).toBeNull();
   });
 });

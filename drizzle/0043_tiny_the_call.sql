@@ -1,0 +1,1 @@
+ALTER TABLE "server" ADD COLUMN "ping_address" text DEFAULT '' NOT NULL;

@@ -13,6 +13,7 @@ import type { Db } from "./db";
 import * as schema from "./db/schema";
 import { decryptV02Secret } from "./legacy";
 import { checkRoot } from "./local";
+import { parseAddress } from "./mcping";
 import { type FetchLike, checkPublicUrl } from "./net";
 import { hint, open, seal } from "./secrets";
 import { modrinthClient } from "./modrinth";
@@ -682,6 +683,30 @@ export async function maybeImportV02Schedules(db: Db, opts: { v02Dir: string; v0
       if (ids.length) report.servers.push(str(s.name));
     }
     writeFileSync(scheduleReportPath(opts.v03Dir), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
+    return report;
+  } finally {
+    v02.close();
+  }
+}
+
+// 問い合わせのアドレス(0.04.14 から。v02 の servers.address)。サーバーごとの予約の取り込みのあとで一度だけ(前に取り込んだパネルも、次の起動で)。
+// 読めないアドレス・v03 で決め直したもの(空でないもの)は変えない
+export const addressReportPath = (v03Dir: string) => join(v03Dir, "import-v02-address.json");
+
+export async function maybeImportV02Addresses(db: Db, opts: { v02Dir: string; v03Dir: string; dataDir?: string }): Promise<{ at: string; servers: string[] } | null> {
+  const dbFile = join(opts.v02Dir, "index.db");
+  if (!existsSync(dbFile) || !existsSync(scheduleReportPath(opts.v03Dir)) || existsSync(addressReportPath(opts.v03Dir))) return null;
+  const v02 = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    const report = { at: new Date().toISOString(), servers: [] as string[] };
+    for (const s of has(v02, "servers", "address") ? all(v02, "SELECT * FROM servers WHERE address IS NOT NULL AND address != '' ORDER BY id") : []) {
+      const a = str(s.address).trim();
+      if (!parseAddress(a)) continue;
+      const ids = await v03ServerIds(db, s, opts);
+      for (const serverId of ids) await db.update(schema.server).set({ pingAddress: a }).where(and(eq(schema.server.id, serverId), eq(schema.server.pingAddress, "")));
+      if (ids.length) report.servers.push(str(s.name));
+    }
+    writeFileSync(addressReportPath(opts.v03Dir), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
     return report;
   } finally {
     v02.close();

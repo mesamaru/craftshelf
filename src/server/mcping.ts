@@ -88,5 +88,12 @@ export async function ping(host: string, port: number, opts: { timeoutMs?: numbe
   });
 }
 
+/** 問い合わせのアドレス(「host」か「host:port」。ポートが無ければ 25565)。読めなければ null */
+export function parseAddress(s: string): { host: string; port: number } | null {
+  const m = s.trim().match(/^([A-Za-z0-9.-]{1,253})(?::(\d{1,5}))?$/);
+  const port = m?.[2] ? Number(m[2]) : 25565;
+  return m && port >= 1 && port <= 65535 ? { host: m[1], port } : null;
+}
+
 /** server.properties の文字から、ゲームのポート(無ければ 25565) */
 export const gamePort = (props: string | null) => Number(props?.match(/^\s*server-port\s*=\s*(\d+)\s*$/m)?.[1]) || 25565;

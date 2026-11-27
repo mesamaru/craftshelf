@@ -9,7 +9,7 @@ import type { Db } from "./db";
 import { agentServer, localServer, member, memberServer, memberServerLimit, pteroConnection, server, serverProfile, serverSoftware, user as userTable } from "./db/schema";
 import { HttpError, requireTeam } from "./guard";
 import { type FetchLike, UnsafeUrlError, checkPublicUrl, isPublicAddress } from "./net";
-import { type Ping, gamePort, ping } from "./mcping";
+import { type Ping, gamePort, parseAddress, ping } from "./mcping";
 import { POWER_SIGNALS, type PowerSignal, PteroError, type Resources, archiverOf, forgetPteroReadsFor, inBackground, pteroClient } from "./ptero";
 import { eventService } from "./events";
 import { checkRoot, detectFromJar, localClient } from "./local";
@@ -152,6 +152,9 @@ export function serverService(deps: Deps) {
   /** Minecraft の Server List Ping(人数・名前の一部・応答の速さ)。つながらなければ null */
   async function pingOf(row: typeof server.$inferSelect, client: PteroClient, remoteId: string): Promise<Ping | null> {
     try {
+      // 手で入れたアドレスがあれば、そこに問い合わせる(サービス版は公開されたアドレスだけ)
+      const manual = row.pingAddress ? parseAddress(row.pingAddress) : null;
+      if (manual) return await ping(manual.host, manual.port, { publicOnly: deps.allowPrivate ? undefined : isPublicAddress });
       if (row.kind === "agent") return await (client as unknown as { ping: () => Promise<Ping> }).ping();
       if (row.kind === "local") return await ping("127.0.0.1", gamePort(await client.readFile(remoteId, "server.properties")));
       let a = addresses.get(row.id);
@@ -448,6 +451,18 @@ export function serverService(deps: Deps) {
       await db.update(localServer).set(set).where(eq(localServer.serverId, id));
       await record({ teamId, userId: user.id, kind: "admin", action: "起動・停止の設定を変える", target: l.name,
         detail: { none: "設定しない", command: "コマンド", docker: `Docker(${container})` }[input.control] });
+    },
+
+    /** 人数・バージョンを問い合わせるアドレスを決める(空なら自動。「host」か「host:port」) */
+    async setPingAddress(headers: Headers, id: string, address: string) {
+      const who = await requireTeam(auth, headers, { server: ["update"] });
+      await needServerAccess(deps, who, id);
+      const a = address.trim();
+      if (a && !parseAddress(a)) throw new HttpError(400, "アドレスは mc.example.com か mc.example.com:25565 のように入力してください");
+      const r = await db.update(server).set({ pingAddress: a }).where(and(eq(server.id, id), eq(server.teamId, who.teamId))).returning({ name: server.name });
+      if (r.length === 0) throw new HttpError(404, "サーバーが見つかりません");
+      statusMemo.delete(`${who.teamId}:${id}`);
+      await record({ teamId: who.teamId, userId: who.user.id, kind: "admin", action: "問い合わせのアドレスを変える", target: r[0].name, detail: a || "自動" });
     },
 
     /** 保存した RCON の設定で list を送り、返事を返す(「RCON を試す」。つながらなければ理由の 502) */

@@ -1,6 +1,7 @@
 // サーバーと Pterodactyl の接続の通しテスト(Pterodactyl は偽物の応答で代わりをする)
 import { beforeAll, describe, expect, it } from "vitest";
-import { pteroConnection } from "~/server/db/schema";
+import { eq } from "drizzle-orm";
+import { pteroConnection, server } from "~/server/db/schema";
 import { HttpError } from "~/server/guard";
 import type { FetchLike } from "~/server/net";
 import { forgetPteroReadsFor } from "~/server/ptero";
@@ -120,6 +121,16 @@ describe("Pterodactyl パネル", () => {
     expect(await code(svc.renameServer(owner, serverId, "   "))).toBe(400);
     await svc.renameServer(owner, serverId, "  ロビー  ");
     expect((await svc.listServers(owner)).find((s) => s.id === serverId)?.name).toBe("ロビー");
+  });
+
+  it("問い合わせのアドレスを決められる(空なら自動)。読めないアドレスは断る", async () => {
+    expect(await code(svc.setPingAddress(viewer, serverId, "mc.example.com"))).toBe(403);
+    expect(await code(svc.setPingAddress(outsider, serverId, "mc.example.com"))).toBe(404);
+    expect(await code(svc.setPingAddress(owner, serverId, "http://x"))).toBe(400);
+    await svc.setPingAddress(owner, serverId, "mc.example.com:25570");
+    const [row] = await t.db.select({ a: server.pingAddress }).from(server).where(eq(server.id, serverId));
+    expect(row.a).toBe("mc.example.com:25570");
+    await svc.setPingAddress(owner, serverId, "");
   });
 
   it("パネルの登録を消すと、そこから追加したサーバーも外れる", async () => {

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { setProfile } from "./library-api";
-import { localSettings, listServers, removeServer, renameServer, serverAssignments, setLocalSettings, setServerAssignment, testRcon } from "./servers-api";
+import { localSettings, listServers, removeServer, renameServer, serverAssignments, setLocalSettings, setPingAddress, setServerAssignment, testRcon } from "./servers-api";
 import { copyServer, setAutoUpdate } from "./sets-api";
 import { detectSoftware, installSoftware, rollbackSoftware, setSoftware, softwareBuilds, softwareInfo, updateSoftware } from "./software-api";
 import { SOFTWARE, SOFTWARE_IDS } from "./software";
@@ -17,10 +17,10 @@ import { confirmDialog } from "~/lib/dialog-queue";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "うまくいきませんでした");
 
-export type SettingKey = "name" | "software" | "schedule" | "control" | "members" | "profile" | "promote";
+export type SettingKey = "name" | "address" | "software" | "schedule" | "control" | "members" | "profile" | "promote";
 export type SoftInfo = Awaited<ReturnType<typeof softwareInfo>>;
 export type Perms = { update: boolean; edit: boolean; admin: boolean; remove: boolean };
-type Detail = { id: string; name: string; kind: string; profile: { platform: string; mcVersion: string | null } | null; autoUpdate: boolean };
+type Detail = { id: string; name: string; kind: string; profile: { platform: string; mcVersion: string | null } | null; autoUpdate: boolean; pingAddress: string };
 
 export const DAY_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
 export const CONTROL_LABEL: Record<string, string> = { none: "このパネルからはしない", command: "コマンドを実行する", docker: "Docker のコンテナ" };
@@ -78,6 +78,7 @@ export function SettingsRows({ server, perms, soft, version, onOpen }: { server:
           <span className="mid"><span className="ttl">名前</span><span className="sub" translate="no">{server.name}</span></span>
           <span className="chev" aria-hidden="true">›</span>
         </Row>}
+        {perms.update && row("address", "問い合わせのアドレス", server.pingAddress || "自動")}
         {row("software", "サーバー本体", !soft ? "確かめています…" : typeof soft === "string" ? soft
           : `${soft.label}${soft.build ? ` · ${soft.mc ? `${soft.mc} · ` : ""}${soft.build}` : ""}`)}
         {p && (perms.edit ? (
@@ -110,10 +111,16 @@ export function SettingsRows({ server, perms, soft, version, onOpen }: { server:
 /** 設定の行を押すと出るシート */
 export function SettingSheet({ kind, server, perms, soft, reloadSoft, onChanged, onClose }:
   { kind: SettingKey; server: Detail; perms: Perms; soft: SoftInfo | string | null; reloadSoft: () => Promise<unknown>; onChanged: () => void; onClose: () => void }) {
-  const title = { name: "名前", software: "サーバー本体", schedule: "更新の予約", control: "起動・停止・RCON", members: "割り当てるメンバー", profile: "アドオンの種類とバージョン", promote: "検証用から本番へ反映" }[kind];
+  const rename = useServerFn(renameServer);
+  const setAddress = useServerFn(setPingAddress);
+  const title = { name: "名前", address: "問い合わせのアドレス", software: "サーバー本体", schedule: "更新の予約", control: "起動・停止・RCON", members: "割り当てるメンバー", profile: "アドオンの種類とバージョン", promote: "検証用から本番へ反映" }[kind];
   return (
     <Sheet title={title} onClose={onClose}>
-      {kind === "name" && <Rename id={server.id} name={server.name} onSaved={() => { onChanged(); onClose(); }} />}
+      {kind === "name" && <TextSetting value={server.name} label="サーバーの名前" help="このアプリの中での名前です。Pterodactyl・フォルダの名前は変わりません。"
+        save={(v) => rename({ data: { id: server.id, name: v } })} onSaved={() => { onChanged(); onClose(); }} />}
+      {kind === "address" && <TextSetting value={server.pingAddress} label="問い合わせのアドレス" empty placeholder="空なら自動(例 mc.example.com:25565)"
+        help="人数・バージョンを問い合わせるアドレスです。空なら、Pterodactyl の割り当て(フォルダのサーバーはこの PC)から決めます。"
+        save={(v) => setAddress({ data: { id: server.id, address: v } })} onSaved={() => { onChanged(); onClose(); }} />}
       {kind === "software" && <Software id={server.id} admin={perms.update} info={soft} reload={reloadSoft} />}
       {kind === "schedule" && <ServerSchedule id={server.id} admin={perms.update} onSaved={onChanged} />}
       {kind === "control" && <LocalControl id={server.id} onSaved={onChanged} />}
@@ -124,15 +131,16 @@ export function SettingSheet({ kind, server, perms, soft, reloadSoft, onChanged,
   );
 }
 
-// このアプリの中での名前(Pterodactyl・フォルダの名前は変えない)
-function Rename({ id, name, onSaved }: { id: string; name: string; onSaved: () => void }) {
-  const save = useServerFn(renameServer);
+// 1 行の文字の設定(名前・問い合わせのアドレス)。empty = 空でも保存できる(空 = 自動)
+function TextSetting({ value: initial, label, help, placeholder, empty, save, onSaved }:
+  { value: string; label: string; help: string; placeholder?: string; empty?: boolean; save: (v: string) => Promise<unknown>; onSaved: () => void }) {
   const router = useRouter();
-  const [value, setValue] = useState(name);
+  const [value, setValue] = useState(initial);
   const [error, setError] = useState("");
+  const ok = (empty || !!value.trim()) && value.trim() !== initial;
   const submit = async () => {
     try {
-      await save({ data: { id, name: value } });
+      await save(value);
       await router.invalidate();
       onSaved();
     } catch (e) {
@@ -141,13 +149,13 @@ function Rename({ id, name, onSaved }: { id: string; name: string; onSaved: () =
   };
   return (
     <>
-      <p className="sub">このアプリの中での名前です。Pterodactyl・フォルダの名前は変わりません。</p>
+      <p className="sub">{help}</p>
       <section className="group">
-        <input className="row" value={value} maxLength={60} onChange={(e) => setValue(e.target.value)} aria-label="サーバーの名前" translate="no"
-          onKeyDown={(e) => { if (e.key === "Enter" && value.trim()) submit(); }} />
+        <input className="row" value={value} maxLength={120} placeholder={placeholder} onChange={(e) => setValue(e.target.value)} aria-label={label} translate="no"
+          onKeyDown={(e) => { if (e.key === "Enter" && ok) submit(); }} />
       </section>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="sheet-foot"><span className="grow" /><Btn kind="pri" onClick={submit} disabled={!value.trim() || value.trim() === name}>保存</Btn></div>
+      <div className="sheet-foot"><span className="grow" /><Btn kind="pri" onClick={submit} disabled={!ok}>保存</Btn></div>
     </>
   );
 }

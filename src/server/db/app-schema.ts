@@ -37,6 +37,8 @@ export const server = pgTable(
     // 新しい版の見回り(03.51.00 から): 最後に確かめた時刻と、そのとき知らせた「新しい版」の行(同じものを 2 度知らせない)
     updateCheckedAt: timestamp("update_checked_at"),
     updateNotice: text("update_notice").notNull().default(""),
+    // 人数・バージョンを問い合わせるアドレス(0.04.14 から。「host」か「host:port」。空なら Pterodactyl の割り当て・127.0.0.1 から決める)
+    pingAddress: text("ping_address").notNull().default(""),
   },
   (t) => [
     index("server_team_idx").on(t.teamId),

@@ -1344,7 +1344,7 @@ export function libraryService(deps: Deps) {
       const who = await requireTeam(auth, headers);
       const { teamId } = who;
       const { row } = await serverOf(deps, who, id);
-      return { id: row.id, name: row.name, kind: row.kind, profile: await profileOf(row.id), sources: await sourcesOf(teamId), autoUpdate: row.autoUpdate };
+      return { id: row.id, name: row.name, kind: row.kind, profile: await profileOf(row.id), sources: await sourcesOf(teamId), autoUpdate: row.autoUpdate, pingAddress: row.pingAddress };
     },
 
     /** サーバーの種類(paper・fabric など)とバージョンを決める */

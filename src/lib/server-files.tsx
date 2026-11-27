@@ -1,5 +1,5 @@
 // サーバーの詳細の「ファイル」「コンソール」タブ: 設定ファイルを直す(履歴から戻せる)・最近のログ・コマンドを送る
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { extractCancel, extractPlan, extractStart, extractState, fileHistory, listFiles, readServerFile, saveServerFile, sendCommand, serverLogs } from "./files-api";
@@ -12,6 +12,9 @@ import { confirmDialog } from "~/lib/dialog-queue";
 const message = (e: unknown) => (e instanceof Error ? e.message : "うまくいきませんでした");
 
 /** 最近のログとコマンド。「自動で読み直す」のあいだは、Pterodactyl は 15 秒・フォルダのサーバーは 4 秒ごとに読み直す */
+// 送ったコマンド(サーバーごと・新しいものが後ろ・50 個まで)。↑↓ で呼び戻す。タブを移っても、画面を開いているあいだは覚えておく
+const sentCommands = new Map<string, string[]>();
+
 export function Console({ id, local }: { id: string; local: boolean }) {
   const load = useServerFn(serverLogs);
   const send = useServerFn(sendCommand);
@@ -24,6 +27,16 @@ export function Console({ id, local }: { id: string; local: boolean }) {
   const [error, setError] = useState("");
   const [sendError, setSendError] = useState("");
   const box = useRef<HTMLPreElement>(null);
+  const back = useRef(-1); // 呼び戻している位置(-1 = 入力中)
+  const recall = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    const hist = sentCommands.get(id) ?? [];
+    const at = Math.max(-1, Math.min(hist.length - 1, back.current + (e.key === "ArrowUp" ? 1 : -1)));
+    if (at === back.current) return;
+    e.preventDefault();
+    back.current = at;
+    setCmd(at < 0 ? "" : hist[hist.length - 1 - at]);
+  };
   const reload = () => load({ data: { id } }).then((d) => { setData(d); setError(""); }, (e) => setError(message(e)));
   useEffect(() => {
     reload();
@@ -41,6 +54,9 @@ export function Console({ id, local }: { id: string; local: boolean }) {
     setNote("");
     try {
       await send({ data: { id, command: cmd } });
+      const hist = (sentCommands.get(id) ?? []).filter((c) => c !== cmd);
+      sentCommands.set(id, [...hist, cmd].slice(-50));
+      back.current = -1;
       setNote(`送りました: ${cmd}`);
       setCmd("");
       setTimeout(reload, 1500);
@@ -67,9 +83,9 @@ export function Console({ id, local }: { id: string; local: boolean }) {
           : lines.map((l, i) => <span key={i} translate="no" className={/\b(ERROR|SEVERE|FATAL)\b|Exception/.test(l) ? "err" : /\bWARN(ING)?\b/.test(l) ? "warn" : ""}>{l + "\n"}</span>)}
       </pre>
       <form className="cmd" onSubmit={(e) => (e.preventDefault(), submit())}>
-        <input className="input" placeholder="例 say こんにちは(先頭の / は要りません)" value={cmd} maxLength={500} onChange={(e) => setCmd(e.target.value)} aria-label="コマンド" />
+        <input className="input" placeholder="例 say こんにちは(先頭の / は要りません)" value={cmd} maxLength={500} onChange={(e) => { setCmd(e.target.value); back.current = -1; }} onKeyDown={recall} aria-label="コマンド" />
         <button className="btn pri" type="submit" disabled={busy || !cmd.trim()}>{busy ? "送っています…" : "送る"}</button>
-        <Info>サーバーが動いているときだけ送れます。結果は上のログに出ます(少し遅れて読み直します)。</Info>
+        <Info>サーバーが動いているときだけ送れます。結果は上のログに出ます(少し遅れて読み直します)。↑↓ キーで、前に送ったコマンドを呼び戻せます。</Info>
       </form>
       {note && <p className="muted" role="status" translate="no">{note}</p>}
       {sendError && <p className="error" role="alert">{sendError}</p>}

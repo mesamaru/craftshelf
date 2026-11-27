@@ -906,7 +906,7 @@ export const EN: Record<string, string> = {
   "一致する行はありません": "No matching lines",
   "ログはまだありません": "No log yet",
   "ログが大きすぎて読めません(サーバーを再起動すると新しいログになります)": "The log is too large to read (restart the server to start a new log)",
-  "サーバーが動いているときだけ送れます。結果は上のログに出ます(少し遅れて読み直します)。": "Commands can be sent only while the server is running. The result appears in the log above (after a short delay).",
+  "サーバーが動いているときだけ送れます。結果は上のログに出ます(少し遅れて読み直します)。↑↓ キーで、前に送ったコマンドを呼び戻せます。": "Commands can be sent only while the server is running. The result appears in the log above (after a short delay). Use the ↑↓ keys to recall earlier commands.",
   "ファイル比較": "File compare",
   "‹ 比較": "‹ Compare",
   "‹ ファイルの一覧": "‹ File list",

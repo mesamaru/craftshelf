@@ -97,9 +97,9 @@ export function modrinthClient(fetch: FetchLike) {
       return find(query, facets);
     },
 
-    /** 種類だけで探す(ライブラリに足すとき) */
-    async searchType(query: string, type: ProjectType): Promise<Hit[]> {
-      return find(query, [[`project_type:${type}`], ...(SERVER_SIDE.has(type) ? [["server_side!=unsupported"]] : [])]);
+    /** 種類だけで探す(ライブラリに足すとき。mcVersion を渡すと、その Minecraft のバージョンで絞る) */
+    async searchType(query: string, type: ProjectType, mcVersion?: string | null): Promise<Hit[]> {
+      return find(query, [[`project_type:${type}`], ...(SERVER_SIDE.has(type) ? [["server_side!=unsupported"]] : []), ...(mcVersion ? [[`versions:${mcVersion}`]] : [])]);
     },
 
     /**

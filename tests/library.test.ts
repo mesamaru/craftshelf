@@ -189,6 +189,14 @@ describe("ライブラリ(チームの目録)", () => {
     expect(lastSearch).not.toContain("server_side");
     expect(await code(lib.searchCatalog(viewer, "", "world"))).toBe(400);
     expect(await code(lib.searchCatalog(viewer, "", "shader", "spigot"))).toBe(400);
+    // 動くサーバーの種類・Minecraft のバージョンで絞れる(種類の合わないサーバーの種類は使わない)
+    await lib.searchCatalog(viewer, "sod", "mod", "modrinth", { platform: "fabric", mc: "1.21.4" });
+    expect(lastSearch).toContain("categories:fabric");
+    expect(lastSearch).toContain("versions:1.21.4");
+    await lib.searchCatalog(viewer, "sod", "mod", "modrinth", { platform: "paper", mc: "1.20.1" });
+    expect(lastSearch).not.toContain("categories:");
+    expect(lastSearch).toContain("versions:1.20.1");
+    expect(await code(lib.searchCatalog(viewer, "", "mod", "modrinth", { mc: "abc" }))).toBe(400);
     expect(await code(lib.addItem(viewer, "AANobbMI"))).toBe(403);
     const rp = await lib.addItem(editor, "RPRPRPRP");
     expect((await lib.catalog(viewer)).items.find((i) => i.id === rp.id)?.projectType).toBe("resourcepack");

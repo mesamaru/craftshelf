@@ -1051,14 +1051,22 @@ export function libraryService(deps: Deps) {
     },
 
     /** 配布元で、種類(プラグイン・Mod・データパック・リソースパック・シェーダー・Modパック)だけで探す(ライブラリに足すとき)。SpigotMC はプラグインだけ */
-    async searchCatalog(headers: Headers, query: string, type: string, source = "modrinth") {
+    // opts: 動くサーバーの種類(platform。種類が合うときだけ)・Minecraft のバージョン(mc)で絞る(v02 のライブラリから探すときの絞り込み)。SpigotMC は絞れない
+    async searchCatalog(headers: Headers, query: string, type: string, source = "modrinth", opts: { platform?: string; mc?: string } = {}) {
       const { teamId } = await requireTeam(auth, headers);
       if (!isItemType(type)) throw new HttpError(400, "種類を選んでください");
+      const mc = opts.mc?.trim() || null;
+      if (mc && !MC_VERSION.test(mc)) throw new HttpError(400, "バージョンは 1.21.1 や 26.3 のように入力してください");
+      const platform = opts.platform && isPlatform(opts.platform) && PLATFORMS[opts.platform].type === type ? opts.platform : null;
       const src = searchable(source);
       if (src === "spigot" && type !== "plugin") throw new HttpError(400, "SpigotMC で探せるのはプラグインだけです");
       if (src === "hangar" && type !== "plugin") throw new HttpError(400, "Hangar で探せるのはプラグインだけです");
       const cf = src === "curseforge" ? await curseforge(teamId) : null;
-      return fromSource(() => (cf ? cf.searchType(query, type) : src === "spigot" ? spiget.searchAll(query) : src === "hangar" ? hangar.searchAll(query) : modrinth.searchType(query, type)));
+      if (platform && src !== "spigot") {
+        const m = src === "hangar" && hangarPlatform(platform) !== "PAPER" ? null : mc;
+        return fromSource(() => (cf ? cf.search(query, platform, m) : src === "hangar" ? hangar.search(query, platform, m) : modrinth.search(query, platform, m)));
+      }
+      return fromSource(() => (cf ? cf.searchType(query, type, mc) : src === "spigot" ? spiget.searchAll(query) : src === "hangar" ? hangar.searchAll(query) : modrinth.searchType(query, type, mc)));
     },
 
     /** CurseForge の API キーの設定(自分用の版・管理者以上。キーは最後の 4 文字だけ) */

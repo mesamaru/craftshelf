@@ -93,7 +93,7 @@ export function curseforgeClient(fetch: FetchLike, apiKey: string) {
     search: (query: string, platform: Platform, mcVersion: string | null, type?: "datapack") => find(query, type ?? PLATFORMS[platform].type, platform, mcVersion),
 
     /** 種類だけで探す(ライブラリに足すとき) */
-    searchType: (query: string, type: ItemType) => find(query, type),
+    searchType: (query: string, type: ItemType, mcVersion?: string | null) => find(query, type, undefined, mcVersion ?? null),
 
     /**
      * このサーバーの種類の、取り込めるファイル(Minecraft のバージョンでは絞らない。対応は mcVersions で見る)。

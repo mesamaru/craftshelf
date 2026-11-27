@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { addLibraryItem, addLibraryItemFromUrl, type libraryCatalog, searchCatalog } from "./library-api";
-import { ITEM_TYPES, ITEM_TYPE_IDS, type ItemType } from "./platforms";
+import { ITEM_TYPES, ITEM_TYPE_IDS, type ItemType, PLATFORMS, PLATFORM_IDS } from "./platforms";
 import { SOURCE_LABEL, type Source, pageUrl, pluginOnly } from "./sources";
 import { AddonIcon } from "./type-icon";
 import { Btn, Chip, Info, Seg, Sheet } from "./ui";
@@ -36,6 +36,10 @@ function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string>
   const [source, setSource] = useState<Source>("modrinth");
   const [type, setType] = useState<ItemType>("plugin");
   const [query, setQuery] = useState("");
+  // 絞り込み(動くサーバーの種類・Minecraft のバージョン。v02 と同じ)。サーバーの種類はアドオンの種類が合うものだけ
+  const [platform, setPlatform] = useState("");
+  const [mc, setMc] = useState("");
+  const fits = PLATFORM_IDS.filter((p) => PLATFORMS[p].type === type);
   const [hits, setHits] = useState<Awaited<ReturnType<typeof searchCatalog>> | null>(null);
   const [added, setAdded] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState("");
@@ -44,7 +48,8 @@ function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string>
     setError("");
     setBusy("find");
     try {
-      setHits(await search({ data: { query, type: t, source: src } }));
+      const pf = platform && PLATFORMS[platform as keyof typeof PLATFORMS]?.type === t ? platform : "";
+      setHits(await search({ data: { query, type: t, source: src, ...(pf ? { platform: pf } : {}), ...(mc.trim() && src !== "spigot" ? { mc: mc.trim() } : {}) } }));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -77,6 +82,17 @@ function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string>
         </select>
         <Btn kind="pri" sm disabled={busy === "find"} onClick={() => find()}>{busy === "find" ? "探しています…" : "探す"}</Btn>
       </div>
+      {source !== "spigot" && (
+        <div className="chips">
+          {fits.length > 0 && (
+            <select className="chip" value={fits.some((p) => p === platform) ? platform : ""} aria-label="動くサーバーの種類で絞る" onChange={(e) => setPlatform(e.target.value)}>
+              <option value="">サーバーの種類: すべて</option>
+              {fits.map((p) => <option key={p} value={p}>{PLATFORMS[p].label}</option>)}
+            </select>
+          )}
+          <input className="chip version" placeholder="MC(例 1.21.4)" value={mc} maxLength={10} onChange={(e) => setMc(e.target.value)} aria-label="Minecraft のバージョンで絞る" />
+        </div>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       {hits && (
         <section className="group">

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect } from "react";
-import { getLang, startEnglish } from "~/lib/i18n";
+import { getLang, langUnset, setLang, startEnglish } from "~/lib/i18n";
 import { DialogHost } from "~/lib/dialogs";
 import { Palette } from "~/lib/palette";
 import { DEFAULT_THEME, type SavedTheme, applyTheme, localTheme, saveTheme } from "~/lib/theme";
@@ -59,10 +59,13 @@ function useTheme(user: { theme?: SavedTheme | null; background?: string | null 
 }
 
 function RootDocument({ children }: { children: ReactNode }) {
-  const ctx = Route.useRouteContext() as { user?: { id: string; name: string; theme?: SavedTheme | null; background?: string | null } | null };
+  const ctx = Route.useRouteContext() as { user?: { id: string; name: string; theme?: SavedTheme | null; background?: string | null; ui?: { lang?: "ja" | "en" } } | null };
   const path = useRouterState({ select: (s) => s.location.pathname });
   useTheme(ctx.user);
   useEffect(() => {
+    // このブラウザで言語を決めていなければ、アカウントの言語(ほかのブラウザで決めたもの)を使う
+    const want = ctx.user?.ui?.lang;
+    if (want && langUnset() && want !== getLang()) return setLang(want);
     if (getLang() === "en") startEnglish();
     // オフラインで開いたときに「つながっていません」と出すため(https か localhost だけで動く)
     if (import.meta.env.PROD && "serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});

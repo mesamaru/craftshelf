@@ -1,5 +1,5 @@
 // 英語表示: 画面の日本語を、辞書(i18n-en.ts)で置き換える(v02 と同じやり方)。
-// 言語はブラウザごと(localStorage)。利用者が入力した名前など translate="no" の中は訳さない。
+// 言語はブラウザ(localStorage)とアカウント(user_pref.ui の lang。0.04.24 から)に覚える。ほかのブラウザで決めた言語は、ログインしたときに使う。利用者が入力した名前など translate="no" の中は訳さない。
 // 辞書(i18n-en.ts。約 300 KB)は英語のときだけ、別のファイルとして読み込む(日本語の画面では届かない)。読み込む前の translate は何も訳さない
 type Dict = typeof import("./i18n-en");
 let dict: Dict | null = null;
@@ -23,6 +23,9 @@ export const getLang = (): "ja" | "en" => {
 try {
   if (typeof localStorage !== "undefined" && localStorage.getItem(KEY) === "en") loadEnglish();
 } catch { /* 読めなければ日本語のまま */ }
+
+/** ブラウザに言語が決まっていなければ true(アカウントの言語を使う) */
+export const langUnset = () => { try { return !localStorage.getItem(KEY); } catch { return false; } };
 
 export function setLang(lang: "ja" | "en") {
   localStorage.setItem(KEY, lang);

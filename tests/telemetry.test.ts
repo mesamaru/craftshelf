@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { HttpError } from "~/server/guard";
 import type { FetchLike } from "~/server/net";
+import { prefService } from "~/server/prefs";
 import { telemetryService } from "~/server/telemetry";
 import { setup } from "./helpers";
 
@@ -36,7 +37,9 @@ describe("利用状況の送信", () => {
     const info = await tele.info(owner);
     expect(info).toMatchObject({ available: true, enabled: false, asked: false });
     expect(Object.keys(info.preview).sort()).toEqual(["arch", "categories", "channel", "features", "install_id", "items", "lang", "mode", "os", "servers", "sets", "storage", "users", "version"]);
-    expect(info.preview).toMatchObject({ users: "1-9", servers: "0", channel: "dev", storage: ["local"] });
+    expect(info.preview).toMatchObject({ users: "1-9", servers: "0", channel: "stable", lang: "ja", storage: ["local"] }); // チャンネルはパネルの更新の設定(既定は安定版)
+    await prefService(t).setUi(owner, { lang: "en" }); // 言語はオーナーのアカウントのもの
+    expect((await tele.info(owner)).preview.lang).toBe("en");
     expect(JSON.stringify(info.preview)).not.toContain("オーナー");
     expect(sent).toEqual([]);
   });

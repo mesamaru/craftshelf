@@ -13,7 +13,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { createToken, listTokens, removeToken } from "~/lib/tokens-api";
 import { getLang, setLang } from "~/lib/i18n";
 import { ACCENTS, ACCENT_LABELS, type Accent, DEFAULT_THEME, LIMITS, type Mode, PRESETS, type Preset, type Theme, backgroundFrom, getTheme, saveTheme } from "~/lib/theme";
-import { saveMyBackground, saveMyTheme } from "~/lib/prefs-api";
+import { saveMyBackground, saveMyTheme, saveMyUi } from "~/lib/prefs-api";
 import { sendFeedback, setTelemetry, telemetryInfo } from "~/lib/telemetry-api";
 import { deleteAccount } from "~/lib/teams-api";
 import { settingsTitle } from "~/lib/titles";
@@ -68,7 +68,7 @@ function Settings() {
         <section className="group">
           <div className="row">
             <span>表示する言語</span>
-            <select className="trail" defaultValue={typeof window === "undefined" ? "ja" : getLang()} onChange={(e) => setLang(e.target.value === "en" ? "en" : "ja")} aria-label="表示する言語">
+            <select className="trail" defaultValue={typeof window === "undefined" ? "ja" : getLang()} onChange={(e) => { const l = e.target.value === "en" ? "en" : "ja"; saveMyUi({ data: { lang: l } }).catch(() => {}).finally(() => setLang(l)); }} aria-label="表示する言語">
               <option value="ja" translate="no">日本語</option>
               <option value="en" translate="no">English</option>
             </select>

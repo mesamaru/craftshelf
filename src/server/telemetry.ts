@@ -3,8 +3,10 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { count, eq } from "drizzle-orm";
-import { addonSet, apikey, libraryItem, pteroConnection, server, shareLink, storageTarget, teamCurseforge, teamNotify, user } from "./db/schema";
+import { asc, count, eq } from "drizzle-orm";
+import { cleanUi } from "~/lib/ui-prefs";
+import { addonSet, apikey, backupSchedule, libraryItem, memberServerLimit, pteroConnection, server, shareLink, storageTarget, teamCurseforge, teamNotify, user, userPref } from "./db/schema";
+import { readUpdateState } from "./updates";
 import { eventService } from "./events";
 import { HttpError, requireTeam, requireUser } from "./guard";
 import type { Deps } from "./servers";
@@ -53,13 +55,20 @@ export function telemetryService(deps: Deps) {
   /** 送る内容(これ以外は送らない) */
   async function payload() {
     const s = read();
+    const update = deps.local ? readUpdateState(join(deps.local.dataDir, "v03")) : null;
+    // 言語は、いちばん初めのアカウント(自分用の版のオーナー)のもの(v02 と同じ。決めていなければ ja)
+    const [first] = await db.select({ ui: userPref.ui }).from(user).leftJoin(userPref, eq(userPref.userId, user.id)).orderBy(asc(user.createdAt)).limit(1);
+    const lang = (() => { try { return cleanUi(JSON.parse(first?.ui ?? "{}")).lang ?? "ja"; } catch { return "ja"; } })();
     const features: Record<string, boolean> = {
       ptero: (await n(all(pteroConnection))) > 0, discord: (await n(all(teamNotify))) > 0, curseforge: (await n(all(teamCurseforge))) > 0,
-      share_links: (await n(all(shareLink))) > 0, totp: (await n(all(user).where(eq(user.twoFactorEnabled, true)))) > 0, api_tokens: (await n(all(apikey))) > 0,
+      share_links: (await n(all(shareLink))) > 0,
+      // v02 の backup(パネルの定期バックアップ)・auto_update(パネルの自動アップデート)・sharing(使えるサーバーを絞ったメンバー。v02 の ACL の代わり)
+      backup: (await n(all(backupSchedule).where(eq(backupSchedule.enabled, true)))) > 0, auto_update: update?.auto ?? false, sharing: (await n(all(memberServerLimit))) > 0,
+      totp: (await n(all(user).where(eq(user.twoFactorEnabled, true)))) > 0, api_tokens: (await n(all(apikey))) > 0,
     };
     const kinds = new Set((await db.selectDistinct({ k: storageTarget.kind }).from(storageTarget)).map((r) => r.k));
     return {
-      install_id: s.installId, version: versionOf(), channel: "dev", os: osOf(), arch: process.arch, mode: modeOf(), lang: "ja",
+      install_id: s.installId, version: versionOf(), channel: update?.channel ?? "stable", os: osOf(), arch: process.arch, mode: modeOf(), lang,
       items: bucket(await n(all(libraryItem))), users: bucket(await n(all(user))), servers: bucket(await n(all(server))), sets: bucket(await n(all(addonSet))),
       storage: ["local", ...[...kinds].filter((k) => k === "smb" || k === "webdav")].sort(),
       features: Object.keys(features).filter((k) => features[k]).sort(),

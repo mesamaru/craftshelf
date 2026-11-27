@@ -14,7 +14,7 @@ export const saveMyBackground = createServerFn({ method: "POST" })
 
 // 画面の小さな設定(ライブラリの並び順など。~/lib/ui-prefs の cleanUi で捨てるものは捨てる)
 export const saveMyUi = createServerFn({ method: "POST" })
-  .validator(z.object({ libSort: z.string().max(10).optional() }))
+  .validator(z.object({ libSort: z.string().max(10).optional(), lang: z.string().max(5).optional() }))
   .handler(async ({ data }) => (await import("~/server/instance")).prefs.setUi(getRequest().headers, data));
 
 // ホームのウィジェットの並び(メモ・ToDo の中身も入る。~/lib/dash の cleanDash でそろえて返す)

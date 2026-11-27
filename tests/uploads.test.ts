@@ -135,6 +135,22 @@ describe("アップロード", () => {
     expect((await up.files(owner, item.id))[0].mcVersions).toEqual([]);
   });
 
+  it("アップロードした版を、同じ名前の別の種類のアイテムへ分けられる。空になったアイテムは消える", async () => {
+    const jar = makeZip({ "plugin.yml": "name: Mixed\nversion: 1.0\nmain: a.B\n" }, false);
+    const r = await up.ingest(owner, "Mixed-1.0.jar", jar);
+    const from = (await lib.catalog(owner)).items.find((i) => i.title === "Mixed")!;
+    const [f] = await up.files(owner, from.id);
+    expect(await code(up.moveFile(viewer, f.id, "mod"))).toBe(403);
+    expect(await code(up.moveFile(owner, f.id, "plugin"))).toBe(400);
+    expect(await code(up.moveFile(owner, f.id, "nope"))).toBe(400);
+    const moved = await up.moveFile(owner, f.id, "mod");
+    expect(moved.removed).toBe(true);
+    const items = (await lib.catalog(owner)).items.filter((i) => i.title === "Mixed");
+    expect(items.map((i) => [i.projectType, i.id === moved.itemId])).toEqual([["mod", true]]);
+    expect((await up.files(owner, moved.itemId)).map((x) => x.id)).toEqual([f.id]);
+    expect(r).toBeTruthy();
+  });
+
   it("ダウンロードでき、版を消すと保存先からも消える", async () => {
     const item = (await lib.catalog(owner)).items.find((i) => i.title === "MyPlugin")!;
     const [newest, older] = await up.files(owner, item.id);

@@ -10,7 +10,7 @@ import { sharedLocalEnabled } from "~/lib/servers-api";
 import { getImportReport } from "~/lib/session";
 import { originLabel } from "~/lib/origin";
 import { CHANNELS, type Channel, type ItemSource, isItemSource, pageUrl, sourceLabel } from "~/lib/sources";
-import { editUploadedFile, removeUploadedFile, uploadedFiles } from "~/lib/uploads-api";
+import { editUploadedFile, moveUploadedFile, removeUploadedFile, uploadedFiles } from "~/lib/uploads-api";
 import { ShareMaker } from "~/lib/share-maker";
 import { saveVersion, setItemSaved, zipPlan } from "~/lib/saved-api";
 import { downloadZip } from "~/lib/zip-download";
@@ -951,14 +951,28 @@ function Files({ item, keep, edit, local, onChange }: { item: CatItem; keep: Cat
       )}
       {note && <p className="row muted" role="status" translate="no">{note}</p>}
       {error && <p className="row error" role="alert">{error}</p>}
-      {editing && <FileEdit file={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); onChange(); }} />}
+      {editing && <FileEdit file={editing} type={item.projectType} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); onChange(); }} />}
     </section>
   );
 }
 
 // 版の情報を直す(メモ。アップロードした版は版番号・対応する Minecraft も。v02 の版の編集)
-function FileEdit({ file, onClose, onSaved }: { file: Awaited<ReturnType<typeof uploadedFiles>>[number]; onClose: () => void; onSaved: () => void }) {
+function FileEdit({ file, type, onClose, onSaved }: { file: Awaited<ReturnType<typeof uploadedFiles>>[number]; type: string; onClose: () => void; onSaved: () => void }) {
   const save = useServerFn(editUploadedFile);
+  const move = useServerFn(moveUploadedFile);
+  const navigate = useNavigate();
+  const [to, setTo] = useState("");
+  // 別の種類の同じ名前のアイテムへ分け、そのアイテムを開く(v02 の版の移動)
+  const split = async () => {
+    try {
+      const r = await move({ data: { fileId: file.id, toType: to } });
+      libraryChanged();
+      onClose();
+      await navigate({ to: "/", search: { item: r.itemId } });
+    } catch (e) {
+      setError(message(e));
+    }
+  };
   const [f, setF] = useState({ version: file.version, mcVersions: file.mcVersions.join(", "), note: file.note });
   const [error, setError] = useState("");
   const submit = async () => {
@@ -979,6 +993,18 @@ function FileEdit({ file, onClose, onSaved }: { file: Awaited<ReturnType<typeof 
         <textarea className="row" rows={4} placeholder="メモ(500 文字まで)" value={f.note} maxLength={500} onChange={(e) => setF({ ...f, note: e.target.value })} aria-label="メモ" translate="no" />
       </form>
       {file.saved && <p className="sub">配布元の版を保存したものは、メモだけ直せます。</p>}
+      {!file.saved && (
+        <section className="group">
+          <div className="row">
+            <span>別の種類へ分ける</span>
+            <select className="trail" value={to} aria-label="分ける先の種類" onChange={(e) => setTo(e.target.value)}>
+              <option value="">選んでください</option>
+              {ITEM_TYPE_IDS.filter((t) => t !== type).map((t) => <option key={t} value={t}>{ITEM_TYPES[t]}</option>)}
+            </select>
+            <Btn sm disabled={!to} onClick={split}>分ける</Btn>
+          </div>
+        </section>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="sheet-foot"><span className="grow" /><Btn kind="pri" onClick={submit}>保存</Btn></div>
     </Sheet>

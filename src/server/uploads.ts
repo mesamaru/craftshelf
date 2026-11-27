@@ -7,7 +7,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebStream } from "node:stream/web";
 import { and, desc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
-import { MC_VERSION, PLATFORMS, type Platform, isPlatform, mcClean } from "~/lib/platforms";
+import { ITEM_TYPES, MC_VERSION, PLATFORMS, type Platform, isItemType, isPlatform, mcClean } from "~/lib/platforms";
 import { addonSetItem, backupSchedule, libraryFile, libraryItem, storageTarget, installedMod, server, serverProfile, teamOption, worldBackup } from "./db/schema";
 import { CF_HOSTS } from "./curseforge";
 import { eventService } from "./events";
@@ -617,6 +617,33 @@ export function uploadService(deps: Deps) {
       if (!Object.keys(set).length) return;
       await db.update(libraryFile).set(set).where(eq(libraryFile.id, fileId));
       await record({ teamId, userId: user.id, kind: "changes", action: "版の情報を直す", target: r.title, detail: r.f.filename });
+    },
+
+    /**
+     * アップロードした版を 1 つ、同じ名前の別の種類のアイテムへ分ける(Mod のファイルがプラグインに混ざったときなど。v02 の版の移動)。
+     * 行き先が無ければ作る。元のアイテムが空になったら消す(セット・前提の紐付けも一緒に消える)。サーバーに入れた記録も行き先へ付け替える。
+     * 保存先のファイルは動かさない(置き場所の名前は前のまま)
+     */
+    async moveFile(headers: Headers, fileId: string, toType: string) {
+      const { teamId, user } = await requireTeam(auth, headers, { library: ["edit"] });
+      if (!isItemType(toType)) throw new HttpError(400, "種類を選んでください");
+      const [r] = await db.select({ f: libraryFile, item: libraryItem }).from(libraryFile).innerJoin(libraryItem, eq(libraryFile.itemId, libraryItem.id))
+        .where(and(eq(libraryFile.id, fileId), eq(libraryItem.teamId, teamId)));
+      if (!r) throw new HttpError(404, "版が見つかりません");
+      if (r.item.source !== "upload" || r.f.upstreamVersionId) throw new HttpError(400, "分けられるのは、アップロードした版だけです");
+      if (r.item.projectType === toType) throw new HttpError(400, "いまと同じ種類です");
+      const dest = await db.transaction(async (tx) => {
+        const same = await tx.select().from(libraryItem).where(and(eq(libraryItem.teamId, teamId), eq(libraryItem.source, "upload"), eq(libraryItem.projectType, toType)));
+        let to = same.find((i) => i.title.toLowerCase() === r.item.title.toLowerCase());
+        if (!to) [to] = await tx.insert(libraryItem).values({ id: randomUUID(), teamId, source: "upload", projectId: randomUUID().replace(/-/g, "").slice(0, 16), title: r.item.title, projectType: toType, addedBy: user.id }).returning();
+        await tx.update(libraryFile).set({ itemId: to.id }).where(eq(libraryFile.id, fileId));
+        await tx.update(installedMod).set({ projectId: to.projectId }).where(and(eq(installedMod.source, "upload"), eq(installedMod.projectId, r.item.projectId), eq(installedMod.versionId, fileId)));
+        const [left] = await tx.select({ id: libraryFile.id }).from(libraryFile).where(eq(libraryFile.itemId, r.item.id)).limit(1);
+        if (!left) await tx.delete(libraryItem).where(eq(libraryItem.id, r.item.id));
+        return { itemId: to.id, removed: !left };
+      });
+      await record({ teamId, userId: user.id, kind: "changes", action: "版を別の種類に分ける", target: r.item.title, detail: `${r.f.filename} → ${ITEM_TYPES[toType]}` });
+      return dest;
     },
 
     /** 版を消す(保存先のファイルも消す。サーバーに入っているものはそのまま) */

@@ -46,6 +46,10 @@ export const uploadedFiles = createServerFn({ method: "GET" })
   .validator(z.object({ itemId: sid }))
   .handler(async ({ data }) => (await svc()).files(headers(), data.itemId));
 
+export const moveUploadedFile = createServerFn({ method: "POST" })
+  .validator(z.object({ fileId: sid, toType: z.string().max(20) }))
+  .handler(async ({ data }) => (await svc()).moveFile(headers(), data.fileId, data.toType));
+
 export const editUploadedFile = createServerFn({ method: "POST" })
   .validator(z.object({ fileId: sid, note: z.string().max(2000).optional(), version: z.string().max(200).optional(), mcVersions: z.string().max(500).optional() }))
   .handler(async ({ data: { fileId, ...input } }) => (await svc()).editFile(headers(), fileId, input));

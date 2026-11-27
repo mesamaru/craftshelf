@@ -488,6 +488,18 @@ export function serverService(deps: Deps) {
       await record({ teamId, userId: user.id, kind: "power", action: POWER_LABEL[signal], target: row.name });
     },
 
+    /** サーバーの名前を変える(このアプリの中の名前だけ。Pterodactyl・フォルダの名前は変えない) */
+    async renameServer(headers: Headers, id: string, name: string) {
+      const who = await requireTeam(auth, headers, { server: ["update"] });
+      await needServerAccess(deps, who, id);
+      const n = name.trim().slice(0, 60);
+      if (!n) throw new HttpError(400, "名前を入力してください");
+      const [old] = await db.select({ name: server.name }).from(server).where(and(eq(server.id, id), eq(server.teamId, who.teamId)));
+      if (!old) throw new HttpError(404, "サーバーが見つかりません");
+      await db.update(server).set({ name: n }).where(and(eq(server.id, id), eq(server.teamId, who.teamId)));
+      await record({ teamId: who.teamId, userId: who.user.id, kind: "admin", action: "サーバーの名前を変える", target: `${old.name} → ${n}` });
+    },
+
     async removeServer(headers: Headers, id: string) {
       const who = await requireTeam(auth, headers, { server: ["delete"] });
       const { teamId, user } = who;

@@ -40,6 +40,10 @@ export const powerServer = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().min(1).max(64), signal: z.enum(["start", "stop", "restart", "kill"]) }))
   .handler(async ({ data }) => (await svc()).power(headers(), data.id, data.signal));
 
+export const renameServer = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().min(1).max(64), name: z.string().max(100) }))
+  .handler(async ({ data }) => (await svc()).renameServer(headers(), data.id, data.name));
+
 export const removeServer = createServerFn({ method: "POST" })
   .validator(id)
   .handler(async ({ data }) => (await svc()).removeServer(headers(), data.id));

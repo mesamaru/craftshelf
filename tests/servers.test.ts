@@ -114,6 +114,14 @@ describe("Pterodactyl パネル", () => {
     expect(await code(svc.removeConnection(outsider, connectionId))).toBe(404);
   });
 
+  it("名前を変えられる(このアプリの中だけ)。閲覧者・別のチームの人は変えられない", async () => {
+    expect(await code(svc.renameServer(viewer, serverId, "x"))).toBe(403);
+    expect(await code(svc.renameServer(outsider, serverId, "x"))).toBe(404);
+    expect(await code(svc.renameServer(owner, serverId, "   "))).toBe(400);
+    await svc.renameServer(owner, serverId, "  ロビー  ");
+    expect((await svc.listServers(owner)).find((s) => s.id === serverId)?.name).toBe("ロビー");
+  });
+
   it("パネルの登録を消すと、そこから追加したサーバーも外れる", async () => {
     await svc.removeConnection(owner, connectionId);
     expect(await svc.listServers(owner)).toHaveLength(0);

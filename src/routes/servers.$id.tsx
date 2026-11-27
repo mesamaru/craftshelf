@@ -331,6 +331,7 @@ function Addons(a: AddonProps) {
   const [busy, setBusy] = useState("");
   const [found, setFound] = useState("");
   const [err, setErr] = useState("");
+  const [rolled, setRolled] = useState(""); // 前の版に戻したもの(再起動を出す)
   if (!a.profile) {
     return (
       <section className="group">
@@ -430,7 +431,7 @@ function Addons(a: AddonProps) {
               {edit && (
                 <Menu label={`${m.title ?? m.filename} の操作`} disabled={!!busy} items={[
                   m.projectId && m.source && !m.disabled && { label: "版を変える", onClick: () => setVersionsOf(m) },
-                  m.canRollback && m.projectId && m.source && !m.disabled && { label: "前の版に戻す", onClick: async () => (await confirmDialog({ message: `${m.title} を前の版に戻しますか?(戻したあとは「更新を止める」になります)`, ok: "戻す", danger: true })) && run(`rb:${m.filename}`, () => rollback({ data: { id, projectId: m.projectId!, source: m.source as Source } })) },
+                  m.canRollback && m.projectId && m.source && !m.disabled && { label: "前の版に戻す", onClick: async () => (await confirmDialog({ message: `${m.title} を前の版に戻しますか?(戻したあとは「更新を止める」になります)`, ok: "戻す", danger: true })) && run(`rb:${m.filename}`, async () => { await rollback({ data: { id, projectId: m.projectId!, source: m.source as Source } }); setRolled(m.title ?? m.filename); }) },
                   m.projectId && m.source && { label: m.held ? "止めるのをやめる" : "更新を止める", onClick: () => run(`hold:${m.filename}`, () => hold({ data: { id, projectId: m.projectId!, source: m.source as Source, hold: !m.held } })) },
                   a.local && !m.projectId && { label: "ライブラリに取り込む", onClick: () => run(`imp:${m.filename}`, () => importFile({ data: { id, filename: m.filename } })) },
                   { label: m.disabled ? "有効にする" : "無効にする", onClick: () => run(`tg:${m.filename}`, () => toggle({ data: { id, filename: m.filename, enable: m.disabled } })) },
@@ -454,6 +455,7 @@ function Addons(a: AddonProps) {
           </button>
         )}
         {found && <p className="row muted" role="status" translate="no">{found}</p>}
+        {rolled && <RestartHint id={id} what={`${rolled} を前の版に戻しました`} onClose={() => setRolled("")} />}
         {(a.error || err) && <p className="row error" role="alert">{a.error || err}</p>}
       </section>
 
@@ -762,6 +764,7 @@ function Changes({ id, edit, items, onChange, limit, onMore }: { id: string; edi
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [undone, setUndone] = useState(false); // 元に戻したあと(再起動を出す)
   // 開いた直後と、アドオンの一覧が読めたあとで 2 回走るので、続けて読むときは共有する(書き込みのあとは取り直す。src/lib/shared.ts)
   useEffect(() => { shared(`changes:${id}`, () => load({ data: { id } }), 3000).then(setList, (e) => setError(message(e))); }, [id, items]);
   const cut = limit ?? 10;
@@ -801,6 +804,7 @@ function Changes({ id, edit, items, onChange, limit, onMore }: { id: string; edi
               setError("");
               try {
                 await undo({ data: { id, changeId: c.id } });
+                setUndone(true);
                 onChange();
               } catch (e) {
                 setError(message(e));
@@ -814,8 +818,22 @@ function Changes({ id, edit, items, onChange, limit, onMore }: { id: string; edi
       {list && list.length > cut && (onMore
         ? <button className="row link" type="button" onClick={onMore}>{`すべて見る(${list.length} 件)`}</button>
         : <button className="row link" type="button" onClick={() => setOpen((x) => !x)}>{open ? "閉じる" : `すべて見る(${list.length} 件)`}</button>)}
+      {undone && <RestartHint id={id} what="元に戻しました" onClose={() => setUndone(false)} />}
       {error && <p className="row error" role="alert">{error}</p>}
     </section>
+  );
+}
+
+// 元に戻した・前の版に戻したあと: 反映には再起動が要るので、その場で再起動できるようにする(v02 の「戻すときに再起動」。起動と停止ができる人だけ動く)
+function RestartHint({ id, what, onClose }: { id: string; what: string; onClose: () => void }) {
+  const power = useServerFn(powerServer);
+  const [state, setState] = useState<"" | "busy" | "done" | string>("");
+  return (
+    <div className="row">
+      <span className="mid"><span className="ttl">{what}</span><span className="sub">{state === "done" ? "再起動しました" : state && state !== "busy" ? state : "反映には、サーバーの再起動が要ります"}</span></span>
+      {state !== "done" && <Btn sm kind="tint" disabled={state === "busy"} onClick={() => { setState("busy"); power({ data: { id, signal: "restart" } }).then(() => setState("done"), (e) => setState(message(e))); }}>{state === "busy" ? "再起動しています…" : "再起動する"}</Btn>}
+      <button type="button" className="rbtn sm" aria-label="閉じる" onClick={onClose}><Icon name="close" /></button>
+    </div>
   );
 }
 

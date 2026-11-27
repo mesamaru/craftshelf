@@ -96,8 +96,8 @@ describe("前の版に戻す", () => {
     expect(await code(lib.rollback(owner, id, "modrinth", A))).toBe(404);
   });
 
-  it("SpigotMC のものは戻せない", async () => {
-    expect(await code(lib.rollback(owner, id, "spigot", "28140"))).toBe(400);
+  it("SpigotMC のものは、前の版の記録と保存した版が無ければ戻せない", async () => {
+    expect(await code(lib.rollback(owner, id, "spigot", "28140"))).toBe(404);
   });
 });
 

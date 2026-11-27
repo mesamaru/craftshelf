@@ -30,6 +30,8 @@ const TAG_MAX = 30;
 const TAGS_PER_ITEM = 20;
 // 配布元を中身から探すとき: 1 回に調べる数と、1 つの大きさの上限
 const IDENTIFY_MAX = 100;
+// 前の版に戻せないときの理由(SpigotMC は前の版を配布元から取ってこられないので、保存した版があるときだけ戻せる)
+const NO_PREV = (source: string) => (source === "spigot" ? "SpigotMC の前の版は、ライブラリに保存した版があるときだけ戻せます" : "前の版のファイルが、もう取ってこられません");
 // サーバーの jar の中身のハッシュ(サーバー・場所・大きさ・更新日時ごと。古いものから捨てる)
 const identifyHashes = new Map<string, { sha1: string; sha256: string; fp: number }>();
 const IDENTIFY_BYTES = 100 * 1024 * 1024;
@@ -1551,14 +1553,13 @@ export function libraryService(deps: Deps) {
       const { teamId, user } = who;
       const target = await serverOf(deps, who, id);
       const src = sourceOf(source);
-      if (src === "spigot") throw new HttpError(400, "SpigotMC のものは、前の版を取ってこられないので戻せません");
       const p = await targetProfile(teamId, target.row.id, await needProfile(target.row.id), src, projectId);
       const [prev] = await db.select().from(installHistory)
         .where(and(eq(installHistory.serverId, target.row.id), eq(installHistory.source, src), eq(installHistory.projectId, projectId)))
         .orderBy(desc(installHistory.replacedAt)).limit(1);
       if (!prev) throw new HttpError(404, "前の版の記録がありません");
       const file = await fileById(src, projectId, prev.versionId, teamId, p.platform);
-      if (!file) throw new HttpError(404, "前の版のファイルが、もう取ってこられません");
+      if (!file) throw new HttpError(404, NO_PREV(src));
       const now = await db.select({ versionId: installedMod.versionId }).from(installedMod)
         .where(and(eq(installedMod.serverId, target.row.id), eq(installedMod.source, src), eq(installedMod.projectId, projectId)));
       const r = await installInto(teamId, user.id, target, p, src, projectId, { file, depth: 0 });
@@ -1587,9 +1588,9 @@ export function libraryService(deps: Deps) {
         return {
           id: c.id, action: c.action, title: c.title, iconUrl: icons.get(c.title) ?? "", type: isDatapackFile(c.added || removed?.filename || "") ? "datapack" : prof ? PLATFORMS[prof.platform].type : "plugin", at: c.at.toISOString(), by: by ?? "", added: c.added, removed: removed?.filename ?? "",
           version: removed?.versionNumber ?? "", undone: c.undone, config: !!c.configBackup, extract: false, status: "",
-          // 外したもの・新しく入れたもの・無効と有効の切り替えは戻せる。更新は前の版を取ってこられるもの(SpigotMC 以外)だけ
+          // 外したもの・新しく入れたもの・無効と有効の切り替えは戻せる。更新は前の版の記録があるもの(SpigotMC は保存した版があるときだけ。戻すときに確かめる)
           undoable: !c.undone && (c.action === "外す" || c.action === "無効にする" || c.action === "有効にする" || (c.action === "入れる" && !!c.added)
-            || (c.action === "更新" && !!removed?.versionId && removed.source !== "spigot")),
+            || (c.action === "更新" && !!removed?.versionId)),
         };
       });
     },
@@ -1623,9 +1624,9 @@ export function libraryService(deps: Deps) {
       } else if (c.action === "入れる" && c.added) {
         if (files.some((f) => f.name === c.added)) await remote(() => client.deleteFiles(remoteId, dir, [c.added]));
         await db.delete(installedMod).where(and(eq(installedMod.serverId, row.id), eq(installedMod.filename, c.added)));
-      } else if (c.action === "更新" && removed?.versionId && removed.source && removed.projectId && isItemSource(removed.source) && removed.source !== "spigot") {
+      } else if (c.action === "更新" && removed?.versionId && removed.source && removed.projectId && isItemSource(removed.source)) {
         const file = await fileById(removed.source, removed.projectId, removed.versionId, teamId, q.platform);
-        if (!file) throw new HttpError(404, "前の版のファイルが、もう取ってこられません");
+        if (!file) throw new HttpError(404, NO_PREV(removed.source));
         await installInto(teamId, user.id, target, q, removed.source, removed.projectId, { file, depth: 0 });
         await db.insert(serverHold).values({ serverId: row.id, source: removed.source, projectId: removed.projectId, createdBy: user.id }).onConflictDoNothing();
       } else if ((c.action === "無効にする" || c.action === "有効にする") && removed && c.added) {

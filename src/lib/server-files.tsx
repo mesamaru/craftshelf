@@ -150,6 +150,7 @@ export function Files({ id }: { id: string }) {
         <div className="cmd">
           <Btn sm disabled={!!busy} onClick={() => run("check", async () => { const e = await syntaxError(opened.path, text); if (e) throw new Error(e); setNote("書き方に問題はありません"); })}>書き方を確かめる</Btn>
           <Btn sm disabled={!!busy} onClick={() => setHist(true)}>{`履歴(${opened.history.length})`}</Btn>
+          <Link className="btn sm" to="/compare/files" search={{ from: id, path: opened.path }} title="このファイルを、ほかのサーバーのものと並べて比べる">ほかのサーバーと比べる</Link>
           <Link to="/compare/files" className="btn sm">ファイル比較</Link>
           <span className="grow" />
           <Btn sm disabled={!!busy || !changed} onClick={() => setText(opened.content)}>元に戻す</Btn>

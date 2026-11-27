@@ -13,6 +13,9 @@ export const Route = createFileRoute("/compare_/files")({
     if (!context.user) throw redirect({ to: "/login", search: { next: "/compare/files" } });
     return { user: context.user };
   },
+  // from・path: サーバーのファイルの画面から開いたとき(そのサーバーを選び、ファイルを集めたらそのファイルを開く)
+  validateSearch: (s: Record<string, unknown>): { from?: string; path?: string } => ({
+    ...(typeof s.from === "string" && s.from.length <= 64 ? { from: s.from } : {}), ...(typeof s.path === "string" && s.path.length <= 500 ? { path: s.path } : {}) }),
   loader: () => sharedServers(),
   head: () => ({ meta: [{ title: pageTitle("ファイル比較") }] }),
   component: FileCompare,
@@ -25,10 +28,12 @@ type Opened = { path: string; servers: { id: string; name: string; content: stri
 // サーバーの設定ファイルを並べて見比べる(v02 のファイル比較)。基準(左)の中身を、ほかのサーバーへ写せる
 function FileCompare() {
   const servers = Route.useLoaderData();
+  const search = Route.useSearch();
   const load = useServerFn(configFiles);
   const read = useServerFn(readServerFile);
   const save = useServerFn(saveServerFile);
-  const [sel, setSel] = useState<string[]>([]);
+  const [sel, setSel] = useState<string[]>(() => (search.from && servers.some((s) => s.id === search.from) ? [search.from] : []));
+  const [want, setWant] = useState(search.path ?? ""); // 集めたあとで開くファイル
   const [list, setList] = useState<List | null>(null);
   const [onlyDiff, setOnlyDiff] = useState(true);
   const [view, setView] = useState<View>({ mode: "tree", showSame: true, open: new Set() });
@@ -54,10 +59,10 @@ function FileCompare() {
     setList(null);
     setOpened(null);
   };
-  const open = (path: string) => run(async () => {
-    const names = new Map(list!.servers.map((s) => [s.id, s.name]));
+  const open = (path: string, l: List | null = list) => run(async () => {
+    const names = new Map(l!.servers.map((s) => [s.id, s.name]));
     const got = await Promise.all(sel.map(async (id) => {
-      if (!list!.files.find((f) => f.path === path)?.on.includes(id)) return { id, name: names.get(id) ?? "", content: null, error: "" };
+      if (!l!.files.find((f) => f.path === path)?.on.includes(id)) return { id, name: names.get(id) ?? "", content: null, error: "" };
       try {
         return { id, name: names.get(id) ?? "", content: (await read({ data: { id, path } })).content, error: "" };
       } catch (e) {
@@ -80,7 +85,11 @@ function FileCompare() {
       {sel.length < 2 && <section className="group"><div className="row muted">比べるサーバーを 2 台以上選んでください</div></section>}
       {sel.length >= 2 && !list && (
         <section className="group spaced">
-          <button className="row link" type="button" disabled={busy} onClick={() => run(async () => setList(await load({ data: { ids: sel } })))}>
+          <button className="row link" type="button" disabled={busy} onClick={() => run(async () => {
+            const l = await load({ data: { ids: sel } });
+            setList(l);
+            if (want && l.files.some((f) => f.path === want)) { setWant(""); setTimeout(() => open(want, l), 0); }
+          })}>
             {busy ? "設定ファイルを集めています…" : "設定ファイルを集める"}
           </button>
         </section>

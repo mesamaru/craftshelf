@@ -413,11 +413,15 @@ await step("ファイルの比較で基準を替え、無いサーバーに作�
   if (!e2eDir) return console.log("     (フォルダのサーバーは自分用の版だけ)");
   mkdirSync(join(e2eDir, "config"), { recursive: true });
   writeFileSync(join(e2eDir, "config", "e2e-only.yml"), "a: 1\n");
-  await page.goto(base + "/compare/files");
-  await page.getByRole("button", { name: "E2E", exact: true }).click();
+  // ファイルの画面で開いたファイルから、比較へ移る(E2E が選ばれていて、集めるとそのファイルが開く)
+  await page.goto(base + "/servers");
+  await page.locator(".srv-side a.row", { hasText: "E2E" }).first().click();
+  await page.getByRole("tab", { name: "ファイル" }).click();
+  await page.locator(".chips[aria-label=\"近道\"]").getByRole("button", { name: "server.properties" }).click();
+  await page.getByRole("link", { name: "ほかのサーバーと比べる" }).click();
+  await page.waitForURL(/compare\/files/);
   await page.getByRole("button", { name: "alpha", exact: true }).click();
   await page.getByRole("button", { name: "設定ファイルを集める" }).click();
-  await page.locator(".tree-name", { hasText: "server.properties" }).click();
   await page.getByRole("button", { name: "↓ 次の違い" }).click();
   await page.locator(".diff-table tr.cur").waitFor();
   await page.getByRole("button", { name: "基準にする" }).click();

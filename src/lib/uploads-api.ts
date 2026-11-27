@@ -35,8 +35,8 @@ export const importServerFile = createServerFn({ method: "POST" })
   .handler(async ({ data }) => (await svc()).fromServer(headers(), data.id, data.filename));
 
 export const moveStorageFiles = createServerFn({ method: "POST" })
-  .validator(z.object({ from: sid.nullable(), to: sid.nullable() }))
-  .handler(async ({ data }) => (await svc()).moveFiles(headers(), data.from, data.to));
+  .validator(z.object({ from: sid.nullable(), to: sid.nullable(), fileIds: z.array(sid).max(5000).optional() }))
+  .handler(async ({ data }) => (await svc()).moveFiles(headers(), data.from, data.to, data.fileIds));
 
 export const removeStorageTarget = createServerFn({ method: "POST" })
   .validator(z.object({ id: sid }))

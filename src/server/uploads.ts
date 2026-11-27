@@ -390,7 +390,8 @@ export function uploadService(deps: Deps) {
      * 保存先のファイルを、別の保存先へ移す(null はパネルの中の既定のフォルダ)。1 つずつ、移した先で中身を確かめてから元を消す。
      * 失敗したものは元の保存先に残し、理由を返す
      */
-    async moveFiles(headers: Headers, from: string | null, to: string | null) {
+    // fileIds を渡すと、その版だけを移す(同じファイルを指すほかの記録も一緒に。v02 の「選んで移す」)
+    async moveFiles(headers: Headers, from: string | null, to: string | null, fileIds?: string[]) {
       const { teamId, user } = await requireTeam(auth, headers, { storage: ["manage"] });
       needLocal();
       if (from === to) throw new HttpError(400, "移す先を、移す元と別の保存先にしてください");
@@ -402,7 +403,10 @@ export function uploadService(deps: Deps) {
         names.set(id, t.name);
       }
       const where = (id: string | null) => and(eq(libraryItem.teamId, teamId), id ? eq(libraryFile.targetId, id) : isNull(libraryFile.targetId));
-      const rows = (await db.select({ f: libraryFile }).from(libraryFile).innerJoin(libraryItem, eq(libraryFile.itemId, libraryItem.id)).where(where(from))).map((r) => r.f);
+      const all = (await db.select({ f: libraryFile }).from(libraryFile).innerJoin(libraryItem, eq(libraryFile.itemId, libraryItem.id)).where(where(from))).map((r) => r.f);
+      const pick = fileIds ? new Set(all.filter((f) => fileIds.includes(f.id)).map((f) => f.storageKey)) : null;
+      const rows = pick ? all.filter((f) => pick.has(f.storageKey)) : all;
+      if (pick && !rows.length) throw new HttpError(400, "移す版を選んでください");
       // 移す先で、もう同じ場所を使っている版(中身のハッシュ)。違う中身なら上書きしない
       const onDst = new Map((await db.select({ key: libraryFile.storageKey, sha: libraryFile.sha256 }).from(libraryFile)
         .innerJoin(libraryItem, eq(libraryFile.itemId, libraryItem.id)).where(where(to))).map((r) => [r.key, r.sha]));

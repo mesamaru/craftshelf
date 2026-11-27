@@ -197,6 +197,7 @@ function TargetDetail({ target, others, onChanged, onRemoved }: { target: Target
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [moveTo, setMoveTo] = useState<string | null | undefined>(undefined); // 移す先を選んでいるとき(undefined は閉じている)
+  const [chosen, setChosen] = useState<Set<string>>(new Set()); // 移す版(空ならすべて)
   const reload = () => {
     setError("");
     status({ data: { id } }).then(setSt, (e) => setError(message(e)));
@@ -218,11 +219,12 @@ function TargetDetail({ target, others, onChanged, onRemoved }: { target: Target
   };
   const doMove = async () => {
     const dest = others.find((o) => o.id === moveTo);
-    if (!dest || !(await confirmDialog({ message: `「${target.name}」のファイルを「${dest.name}」へ移しますか?(1 つずつ、移した先で中身を確かめてから元を消します。数が多いと時間がかかります)`, ok: "移す" }))) return;
+    if (!dest || !(await confirmDialog({ message: `「${target.name}」の${chosen.size ? `選んだ ${chosen.size} 個の` : ""}ファイルを「${dest.name}」へ移しますか?(1 つずつ、移した先で中身を確かめてから元を消します。数が多いと時間がかかります)`, ok: "移す" }))) return;
     jobsChanged();
     await run("move", async () => {
-      const r = await move({ data: { from: id, to: dest.id } });
+      const r = await move({ data: { from: id, to: dest.id, ...(chosen.size ? { fileIds: [...chosen] } : {}) } });
       setMoveTo(undefined);
+      setChosen(new Set());
       reload();
       onChanged();
       return `${r.moved} 個を移しました${r.failed.length ? `。移せなかったもの: ${r.failed.map((f) => `${f.filename}(${f.message})`).join("、")}` : ""}`;
@@ -267,7 +269,8 @@ function TargetDetail({ target, others, onChanged, onRemoved }: { target: Target
           <select value={moveTo ?? ""} disabled={!!busy} aria-label="移す先" onChange={(e) => setMoveTo(e.target.value || null)}>
             {others.map((o) => <option key={o.id ?? "panel"} value={o.id ?? ""} translate="no">{o.name}</option>)}
           </select>
-          <Btn kind="pri" sm disabled={!!busy} onClick={doMove}>{busy === "move" ? "移しています…" : "移す"}</Btn>
+          <Btn kind="pri" sm disabled={!!busy} onClick={doMove}>{busy === "move" ? "移しています…" : chosen.size ? `選んだ ${chosen.size} 個を移す` : "すべて移す"}</Btn>
+          <span className="muted small">下の中身で選ぶと、選んだものだけを移します</span>
         </div>
       )}
       {note && <span className="muted small" role="status" translate="no">{note}</span>}
@@ -279,6 +282,8 @@ function TargetDetail({ target, others, onChanged, onRemoved }: { target: Target
             {files.length === 0 && <div className="row muted">ファイルはありません</div>}
             {files.map((e) => (
               <div className="row" key={e.path}>
+                {moveTo !== undefined && e.fileId && <input type="checkbox" className="ck" checked={chosen.has(e.fileId)} aria-label={`${nameOf(e.path)} を移す`}
+                  onChange={(ev) => setChosen((x) => { const n = new Set(x); if (ev.target.checked) n.add(e.fileId!); else n.delete(e.fileId!); return n; })} />}
                 <span className="mid">
                   <span className="ttl" translate="no">{e.item ?? nameOf(e.path)}</span>
                   <span className="sub"><span translate="no">{e.item ? nameOf(e.path) : e.path}</span>{` · ${fmtSize(e.size)}`}

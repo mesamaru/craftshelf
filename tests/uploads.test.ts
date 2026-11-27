@@ -290,6 +290,13 @@ describe("保存先のあいだでファイルを移す", () => {
     const item = (await lib.catalog(owner)).items.find((i) => i.title === "MyPlugin")!;
     const oldest = (await up.files(owner, item.id)).at(-1)!;
     expect((await bytesOf(up.download(owner, oldest.id))).toString("latin1")).toContain("class 1.0");
+    // 選んだ版だけを、パネルの中へ戻す(ほかの版は移す先に残る)
+    expect(await code(up.moveFiles(owner, dest.id, null, ["nope"]))).toBe(400);
+    const back = await up.moveFiles(owner, dest.id, null, [oldest.id]);
+    expect(back.moved).toBe(1);
+    expect(readdirSync(join(dataDir, "v03", "library", "plugin", "MyPlugin")).length).toBe(1);
+    expect(readdirSync(join(folder, "plugin", "MyPlugin")).length).toBe(before - 1);
+    await up.moveFiles(owner, null, dest.id, [oldest.id]); // あとのテストのために戻す
   });
 
   it("同じファイルを指す記録はまとめて移し、移す先の同じ場所に別のファイルがあれば上書きしない。移すのは処理として記録する", async () => {

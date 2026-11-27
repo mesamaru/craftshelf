@@ -161,6 +161,18 @@ describe("保存先", () => {
     const f40 = (await up.files(owner, item.id))[0];
     expect((await bytesOf(up.download(owner, f40.id))).toString("latin1")).toContain("class 4.0");
     expect(JSON.stringify(await up.targets(owner))).not.toContain("\"pw\""); // パスワードの値そのもの(一時フォルダの名前にたまたま pw が入ることがある)
+
+    // 設定を直す: パスワードは返さない。空なら前のまま、違うパスワードは確かめて断る。名前・URL は変わる
+    const davId = (await up.targets(owner)).targets.find((t) => t.name === "DAV")!.id;
+    const cfg = await up.targetConfig(owner, davId);
+    expect(cfg).toMatchObject({ name: "DAV", kind: "webdav", url: "https://dav.example.test/files", user: "me", hasPassword: true });
+    expect(JSON.stringify(cfg)).not.toContain("\"pw\"");
+    expect(await code(up.targetConfig(viewer, davId))).toBe(403);
+    expect(await code(up.editTarget(viewer, davId, { name: "x" }))).toBe(403);
+    expect(await code(up.editTarget(owner, davId, { name: "x", url: "https://dav.example.test/files", user: "me", password: "bad" }))).toBe(502);
+    await up.editTarget(owner, davId, { name: "家の DAV", url: "https://dav.example.test/files", user: "me", password: "" });
+    expect((await up.targets(owner)).targets.find((t) => t.id === davId)).toMatchObject({ name: "家の DAV", kind: "webdav" });
+    expect((await bytesOf(up.download(owner, f40.id))).toString("latin1")).toContain("class 4.0"); // 前のパスワードのまま読める
   });
 
   it("パネル・ワールドのバックアップの置き場所に使っている保存先は消せない(消すとバックアップが見えなくなる)", async () => {

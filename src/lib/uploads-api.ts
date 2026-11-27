@@ -16,6 +16,16 @@ export const addStorageTarget = createServerFn({ method: "POST" })
     host: z.string().max(253).optional(), share: z.string().max(200).optional(), domain: z.string().max(100).optional() }))
   .handler(async ({ data }) => (await svc()).addTarget(headers(), data));
 
+export const storageTargetConfig = createServerFn({ method: "GET" })
+  .validator(z.object({ id: sid }))
+  .handler(async ({ data }) => (await svc()).targetConfig(headers(), data.id));
+
+export const editStorageTarget = createServerFn({ method: "POST" })
+  .validator(z.object({ id: sid, name: z.string().max(100), path: z.string().max(1000).optional(),
+    url: z.string().max(1000).optional(), user: z.string().max(200).optional(), password: z.string().max(300).optional(),
+    host: z.string().max(253).optional(), share: z.string().max(200).optional(), domain: z.string().max(100).optional() }))
+  .handler(async ({ data: { id, ...input } }) => (await svc()).editTarget(headers(), id, input));
+
 export const activateStorageTarget = createServerFn({ method: "POST" })
   .validator(z.object({ id: sid.nullable() }))
   .handler(async ({ data }) => (await svc()).activate(headers(), data.id));

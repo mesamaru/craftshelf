@@ -674,6 +674,21 @@ await step("英語の辞書は英語のときだけ読み込む(日本語では�
   await page.getByRole("heading", { name: "最近の処理" }).waitFor();
 });
 
+await step("保存先を足して、あとから設定を直せる", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cs-e2e-store-"));
+  await page.goto(base + "/storage");
+  await page.getByRole("button", { name: "＋ 保存先を足す" }).click();
+  await page.getByPlaceholder("名前(例 家の NAS)").fill("E2E の保存先");
+  await page.getByLabel("フォルダの場所").fill(dir);
+  await page.getByRole("button", { name: "書き込めるか確かめて足す" }).click();
+  await page.locator(".st-row", { hasText: "E2E の保存先" }).click();
+  await page.getByRole("button", { name: "設定を直す" }).click();
+  await page.getByPlaceholder("名前(例 家の NAS)").fill("E2E の保存先2");
+  await page.getByRole("button", { name: "書き込めるか確かめて保存" }).click();
+  await page.locator(".st-row", { hasText: "E2E の保存先2" }).waitFor();
+  await page.screenshot({ path: ".e2e/storage-edit.png", fullPage: true });
+});
+
 await step("ログアウトはアカウントの設定にあり、押すとログイン画面に戻る", async () => {
   await page.goto(base + "/settings");
   await page.locator(".set-nav .account-row").waitFor();

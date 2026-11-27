@@ -343,6 +343,33 @@ export function uploadService(deps: Deps) {
       return { id };
     },
 
+    /** 保存先の設定(直すときの初めの値。パスワードは返さず、あるかだけ) */
+    async targetConfig(headers: Headers, id: string) {
+      const { teamId } = await requireTeam(auth, headers, { storage: ["manage"] });
+      needLocal();
+      const [t] = await db.select().from(storageTarget).where(and(eq(storageTarget.id, id), eq(storageTarget.teamId, teamId)));
+      if (!t) throw new HttpError(404, "保存先が見つかりません");
+      const { password, ...rest } = configOf(t) as StorageConfig & { password?: string };
+      return { name: t.name, ...rest, hasPassword: !!password };
+    },
+
+    /**
+     * 保存先の設定を直す(名前・場所・ユーザー名・パスワードなど。種類は変えない)。パスワードが空なら前のまま。
+     * つながる・書き込めることを確かめてから保存する。登録しているファイルの記録は変えない(場所を変えたら、ファイルも移しておく)
+     */
+    async editTarget(headers: Headers, id: string, input: { name: string; path?: string; url?: string; user?: string; password?: string; host?: string; share?: string; domain?: string }) {
+      const { teamId, user } = await requireTeam(auth, headers, { storage: ["manage"] });
+      needLocal();
+      const [t] = await db.select().from(storageTarget).where(and(eq(storageTarget.id, id), eq(storageTarget.teamId, teamId)));
+      if (!t) throw new HttpError(404, "保存先が見つかりません");
+      const old = configOf(t) as StorageConfig & { password?: string };
+      const { config, summary } = cleanConfig({ ...input, kind: t.kind, password: input.password || old.password });
+      await fromStorage(async () => storeFor(config, deps.fetch).test());
+      const name = String(input.name ?? "").trim().slice(0, 60) || t.name;
+      await db.update(storageTarget).set({ name, configSealed: seal(secret, JSON.stringify(config), sealContext(teamId, id)), summary }).where(eq(storageTarget.id, id));
+      await record({ teamId, userId: user.id, kind: "admin", action: "保存先の設定を直す", target: name, detail: summary });
+    },
+
     /** これからのアップロードの保存先にする(id が null なら、パネルの中の既定のフォルダ)。いまあるファイルは動かさない */
     async activate(headers: Headers, id: string | null) {
       const { teamId, user } = await requireTeam(auth, headers, { storage: ["manage"] });

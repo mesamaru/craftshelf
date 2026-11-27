@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Btn, Icon, Info, fmtSize } from "~/lib/ui";
 import { jobsChanged } from "~/lib/jobs-ui";
 import { SettingsFrame } from "~/lib/settings-frame";
-import { activateStorageTarget, addStorageTarget, moveStorageFiles, removeStorageTarget, storageTargets } from "~/lib/uploads-api";
+import { activateStorageTarget, addStorageTarget, editStorageTarget, moveStorageFiles, removeStorageTarget, storageTargetConfig, storageTargets } from "~/lib/uploads-api";
 import { savedOptions, scanStorage, setSavedOptions, storageContents, storageStatus } from "~/lib/saved-api";
 import { settingsTitle } from "~/lib/titles";
 import { confirmDialog } from "~/lib/dialog-queue";
@@ -58,19 +58,28 @@ function Storage() {
   );
 }
 
-function NewTarget({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+type TargetConfig = Awaited<ReturnType<typeof storageTargetConfig>>;
+
+// 保存先を足す。edit を渡すと、その保存先の設定を直す(種類は変えない。パスワードは空なら前のまま)
+function NewTarget({ edit, onDone, onCancel }: { edit?: { id: string; config: TargetConfig }; onDone: () => void; onCancel: () => void }) {
   const add = useServerFn(addStorageTarget);
-  const [kind, setKind] = useState<"local" | "webdav" | "smb">("local");
-  const [f, setF] = useState({ name: "", path: "", url: "", user: "", password: "", host: "", share: "", domain: "" });
+  const change = useServerFn(editStorageTarget);
+  const c = edit?.config as (TargetConfig & Record<string, string | boolean>) | undefined;
+  const [kind, setKind] = useState<"local" | "webdav" | "smb">((c?.kind as "local" | "webdav" | "smb") ?? "local");
+  const v = (k: string) => (typeof c?.[k] === "string" ? (c[k] as string) : "");
+  const [f, setF] = useState({ name: v("name"), path: v("path"), url: v("url"), user: v("user"), password: "", host: v("host"), share: v("share"), domain: v("domain") });
+  const pwHint = edit && c?.hasPassword ? "パスワード(変えるときだけ入力)" : "パスワード";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submit = async () => {
     setBusy(true);
     setError("");
     try {
-      await add({ data: { kind, name: f.name, ...(kind === "local" ? { path: f.path }
+      const fields = { name: f.name, ...(kind === "local" ? { path: f.path }
         : kind === "webdav" ? { url: f.url, user: f.user, password: f.password }
-        : { host: f.host, share: f.share, path: f.path, user: f.user, password: f.password, domain: f.domain }) } });
+        : { host: f.host, share: f.share, path: f.path, user: f.user, password: f.password, domain: f.domain }) };
+      if (edit) await change({ data: { id: edit.id, ...fields } });
+      else await add({ data: { kind, ...fields } });
       setF({ name: "", path: "", url: "", user: "", password: "", host: "", share: "", domain: "" });
       onDone();
     } catch (e) {
@@ -81,11 +90,12 @@ function NewTarget({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
   };
   return (
     <>
-      <div className="gtitle">保存先を足す<Info>足すと、これからのアップロードの保存先になります。パスワードは暗号化して保存し、画面には出しません。SMB は SMB 2.0・2.1 でつなぎます(通信への署名・SMB 3 を必須にしている NAS や Windows のサーバーには、つながりません。そのときはマウントしてフォルダとして足してください)。</Info></div>
+      {edit ? <div className="gtitle">保存先を直す<Info>種類は変えられません。場所を変えたときは、いままでのファイルも新しい場所に移しておいてください(登録しているファイルの記録はそのままです)。</Info></div>
+      : <div className="gtitle">保存先を足す<Info>足すと、これからのアップロードの保存先になります。パスワードは暗号化して保存し、画面には出しません。SMB は SMB 2.0・2.1 でつなぎます(通信への署名・SMB 3 を必須にしている NAS や Windows のサーバーには、つながりません。そのときはマウントしてフォルダとして足してください)。</Info></div>}
       <form className="group form" onSubmit={(e) => (e.preventDefault(), submit())}>
         <div className="row">
           <span>種類</span>
-          <select className="trail" value={kind} aria-label="保存先の種類" onChange={(e) => setKind(e.target.value as "local" | "webdav" | "smb")}>
+          <select className="trail" value={kind} disabled={!!edit} aria-label="保存先の種類" onChange={(e) => setKind(e.target.value as "local" | "webdav" | "smb")}>
             <option value="local">フォルダ(NAS をマウントしたものも)</option>
             <option value="smb">SMB(NAS に直接)</option>
             <option value="webdav">WebDAV</option>
@@ -99,7 +109,7 @@ function NewTarget({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
             <input className="row codes" placeholder="共有フォルダの名前(例 share)" value={f.share} onChange={(e) => setF({ ...f, share: e.target.value })} aria-label="共有フォルダ" />
             <input className="row codes" placeholder="共有フォルダの中の場所(任意。例 craftshelf)" value={f.path} onChange={(e) => setF({ ...f, path: e.target.value })} aria-label="共有フォルダの中の場所" />
             <input className="row" placeholder="ユーザー名" autoComplete="off" value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} />
-            <input className="row" type="password" placeholder="パスワード" autoComplete="off" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+            <input className="row" type="password" placeholder={pwHint} autoComplete="off" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
             <input className="row" placeholder="ドメイン(任意。ふつうは空)" autoComplete="off" value={f.domain} onChange={(e) => setF({ ...f, domain: e.target.value })} />
           </>
         )}
@@ -107,12 +117,12 @@ function NewTarget({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
             <>
               <input className="row codes" placeholder="URL(例 https://nas.example/remote.php/dav/files/me/craftshelf)" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} aria-label="WebDAV の URL" />
               <input className="row" placeholder="ユーザー名" autoComplete="off" value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} />
-              <input className="row" type="password" placeholder="パスワード" autoComplete="off" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+              <input className="row" type="password" placeholder={pwHint} autoComplete="off" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
             </>
           )}
         {error && <p className="row error" role="alert">{error}</p>}
         <div className="row"><span className="grow" /><Btn sm disabled={busy} onClick={onCancel}>やめる</Btn>
-          <button className="btn pri sm" type="submit" disabled={busy}>{busy ? "確かめています…" : "書き込めるか確かめて足す"}</button></div>
+          <button className="btn pri sm" type="submit" disabled={busy}>{busy ? "確かめています…" : edit ? "書き込めるか確かめて保存" : "書き込めるか確かめて足す"}</button></div>
       </form>
     </>
   );
@@ -176,6 +186,8 @@ function TargetDetail({ target, others, onChanged, onRemoved }: { target: Target
   const activate = useServerFn(activateStorageTarget);
   const remove = useServerFn(removeStorageTarget);
   const move = useServerFn(moveStorageFiles);
+  const loadConfig = useServerFn(storageTargetConfig);
+  const [editing, setEditing] = useState<TargetConfig | null>(null);
   const id = target.id;
   const [st, setSt] = useState<Awaited<ReturnType<typeof storageStatus>> | null>(null);
   const [list, setList] = useState<Awaited<ReturnType<typeof storageContents>> | null>(null);
@@ -238,12 +250,14 @@ function TargetDetail({ target, others, onChanged, onRemoved }: { target: Target
         {!target.active && <Btn kind="tint" sm disabled={!!busy} onClick={() => run("use", async () => { await activate({ data: { id } }); onChanged(); return "これからは、この保存先に保存します"; })}>これを使う</Btn>}
         {others.length > 0 && <Btn sm disabled={!!busy} aria-expanded={moveTo !== undefined} onClick={() => setMoveTo(moveTo === undefined ? others[0].id : undefined)}>ファイルを移す…</Btn>}
         <Btn sm disabled={!!busy} onClick={reload}>読み直す</Btn>
+        {id && <Btn sm disabled={!!busy} aria-expanded={!!editing} onClick={() => (editing ? setEditing(null) : run("cfg", async () => setEditing(await loadConfig({ data: { id } }))))}>設定を直す</Btn>}
         {id && <Btn kind="red" sm disabled={!!busy} onClick={async () => {
           if (await confirmDialog({ message: `保存先「${target.name}」を消しますか?(ファイルが残っていると消せません。保存先の中のファイルは消しません)`, ok: "消す", danger: true })) {
             run("rm", async () => { await remove({ data: { id } }); onRemoved(); });
           }
         }}>消す</Btn>}
       </span>
+      {editing && id && <NewTarget edit={{ id, config: editing }} onDone={() => { setEditing(null); reload(); onChanged(); }} onCancel={() => setEditing(null)} />}
       {moveTo !== undefined && (
         <div className="st-move">
           <span>移す先</span>

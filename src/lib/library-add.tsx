@@ -9,15 +9,16 @@ import { Btn, Chip, Info, Seg, Sheet } from "./ui";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "うまくいきませんでした");
 type Catalog = Awaited<ReturnType<typeof libraryCatalog>>;
-type Mode = "find" | "url" | "upload";
+export type AddMode = "find" | "url" | "upload";
+type Mode = AddMode;
 
 /** ライブラリが変わったとき(足した・外した)に送る。枠の数と、ライブラリの画面が読み直す */
 export const LIBRARY_CHANGED = "craftshelf:library";
 export const libraryChanged = () => window.dispatchEvent(new Event(LIBRARY_CHANGED));
 
-export function AddSheet({ cat, local, onClose }: { cat: Catalog | null; local: boolean; onClose: () => void }) {
-  const [mode, setMode] = useState<Mode>("find");
+export function AddSheet({ cat, local, initial = "find", onClose }: { cat: Catalog | null; local: boolean; initial?: Mode; onClose: () => void }) {
   const modes: [Mode, string][] = [["find", "探す"], ["url", "URL"], ...(local ? [["upload", "アップロード"] as [Mode, string]] : [])];
+  const [mode, setMode] = useState<Mode>(modes.some(([m]) => m === initial) ? initial : "find");
   return (
     <Sheet title="追加" onClose={onClose}>
       <Seg label="足し方" value={mode} options={modes} onChange={setMode} />

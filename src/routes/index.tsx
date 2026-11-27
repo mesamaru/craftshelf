@@ -136,7 +136,7 @@ function Library() {
   useEffect(() => {
     if (search.f === "upd") checkOld({ old: true });
     if (search.f === "deps") toggleDeps();
-  }, []);
+  }, [search.f]); // パレットの「更新を確かめる」は、ライブラリを開いたままでも効く
   // 先に画面を変え、うまくいかなければ読み直す
   const toggleFavorite = (item: CatItem) => {
     setCat((c) => c && { ...c, items: c.items.map((x) => (x.id === item.id ? { ...x, favorite: !item.favorite } : x)) });

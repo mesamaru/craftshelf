@@ -6,7 +6,7 @@ import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { markNoticesSeen, recentEvents } from "./events-api";
 import { libraryCatalog, librarySummary } from "./library-api";
-import { AddSheet, LIBRARY_CHANGED, libraryChanged } from "./library-add";
+import { type AddMode, AddSheet, LIBRARY_CHANGED, libraryChanged } from "./library-add";
 import { OPEN_NOTICES, OPEN_PALETTE } from "./palette";
 import { roleLabel } from "./permissions";
 import { listServers, sharedLocalEnabled, forgetServerReads } from "./servers-api";
@@ -18,7 +18,7 @@ import { shared, forgetShared } from "./shared";
 import { JobsButton } from "./jobs-ui";
 import { useCan, useTeamKey } from "./use-can";
 
-/** 「＋ 追加」のシートを開く(ライブラリの画面の、空のときの案内などから) */
+/** 「＋ 追加」のシートを開く(ライブラリの画面の、空のときの案内・パレットなどから。detail に足し方 find・url・upload を渡せる) */
 export const OPEN_ADD = "craftshelf:add";
 
 // ログインしていなくても開く画面には枠を出さない
@@ -59,6 +59,7 @@ export function Shell({ user, children }: { user: { id: string; name: string }; 
   const [servers, setServers] = useState<Server[]>([]);
   const [local, setLocal] = useState(false);
   const [sheet, setSheet] = useState<"" | "add" | "notices">("");
+  const [addMode, setAddMode] = useState<AddMode>("find");
   const [mini, setMini] = useState(false);
   const notices = useNotices();
   const side = useStatuses(servers.slice(0, SIDE_MAX_SERVERS).map((s) => s.id), 60_000); // メニューの点(サーバーの画面が開いていれば、そちらの結果と同じ 1 回で取る)
@@ -74,7 +75,7 @@ export function Shell({ user, children }: { user: { id: string; name: string }; 
   useEffect(() => {
     sharedLocalEnabled().then(setLocal, () => setLocal(false));
     try { setMini(!!localStorage.getItem(MINI)); } catch {}
-    const add = () => setSheet("add");
+    const add = (e: Event) => { setAddMode((e as CustomEvent).detail ?? "find"); setSheet("add"); };
     const showNotices = () => openNoticesRef.current();
     // Ctrl B でメニューを畳む・広げる(v02 と同じ。入力欄の中では使わない)
     const key = (e: KeyboardEvent) => {
@@ -156,11 +157,11 @@ export function Shell({ user, children }: { user: { id: string; name: string }; 
         <nav className="tabbar glass" aria-label="メニュー">
           <Link to="/" className={at === "library" ? "on" : ""}><Icon name="library" />ライブラリ</Link>
           <Link to="/sets" className={at === "sets" ? "on" : ""}><Icon name="sets" />セット</Link>
-          {edit && <button type="button" className="plus" aria-label="追加" onClick={() => setSheet("add")}><span><Icon name="plus" /></span></button>}
+          {edit && <button type="button" className="plus" aria-label="追加" onClick={() => { setAddMode("find"); setSheet("add"); }}><span><Icon name="plus" /></span></button>}
           <Link to="/home" className={at === "home" ? "on" : ""}><Icon name="home" />ホーム</Link>
           <Link to="/servers" className={at === "servers" || at === "server" ? "on" : ""}><Icon name="servers" />サーバー</Link>
         </nav>
-        {sheet === "add" && <AddSheet cat={cat} local={local} onClose={() => setSheet("")} />}
+        {sheet === "add" && <AddSheet cat={cat} local={local} initial={addMode} onClose={() => setSheet("")} />}
         {sheet === "notices" && (
           <Sheet title="お知らせ" onClose={() => setSheet("")}>
             <section className="group notice-list">

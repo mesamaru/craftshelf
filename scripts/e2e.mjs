@@ -654,6 +654,13 @@ await step("Ctrl K に、いまのメニュー・設定の名前の行き先が�
   await page.keyboard.press("Enter");
   await page.getByRole("dialog", { name: "お知らせ" }).waitFor();
   await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "お知らせ" }).waitFor({ state: "detached" });
+  // 操作: 「URL から追加」で、追加のシートが URL の足し方で開く(v02 のパレットの操作)
+  await page.keyboard.press("Control+k");
+  await page.locator(".palette-input").fill("URL から");
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "配布元のページの URL" }).waitFor();
+  await page.keyboard.press("Escape");
 });
 
 await step("起動・停止の設定が無いフォルダのサーバーで「起動」を押すと、設定を開くリンクが出る。スマホでは選んだタブが見える", async () => {

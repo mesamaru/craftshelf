@@ -208,4 +208,10 @@ describe("Hangar のプラグインをサーバーに入れる", () => {
   it("Hangar の外で配っているものは入れられない", async () => {
     expect(await code(lib.install(owner, id, "14", "hangar"))).toBe(404);
   });
+
+  it("Velocity では、Velocity 向けの版を「対応」と出す(プロキシは Minecraft の版を持たない)", async () => {
+    await lib.setProfile(owner, id, { platform: "velocity", mcVersion: "" });
+    expect((await lib.versions(owner, id, "hangar", "31")).map((v) => v.support)).toEqual(["ok", "ok", "ok"]);
+    await lib.setProfile(owner, id, { platform: "paper", mcVersion: "1.21.1" });
+  });
 });

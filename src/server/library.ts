@@ -31,7 +31,7 @@ const TAGS_PER_ITEM = 20;
 // 配布元を中身から探すとき: 1 回に調べる数と、1 つの大きさの上限
 const IDENTIFY_MAX = 100;
 // サーバーの jar の中身のハッシュ(サーバー・場所・大きさ・更新日時ごと。古いものから捨てる)
-const identifyHashes = new Map<string, { sha1: string; fp: number }>();
+const identifyHashes = new Map<string, { sha1: string; sha256: string; fp: number }>();
 const IDENTIFY_BYTES = 100 * 1024 * 1024;
 // 版の一覧(サーバーのアドオンの「入れる」「版を変える」)に出す版の数
 const VERSIONS_LISTED = 100;
@@ -201,7 +201,8 @@ export function modTools(deps: Deps) {
       }
     } else rows = get();
     return (await rows).filter((r) => fits(p, r.filename))
-      .map((r) => ({ ...r, support: sel.manual ? "ok" as const : supportOf(p.mcVersion, r.mcVersions, r.loose), upstream: true, stored: null }));
+      // Hangar の Velocity・Waterfall 向けの版は、その作りで絞って出すので対応とみなす(プロキシは Minecraft の版に依らず、対応の印も無い)
+      .map((r) => ({ ...r, support: sel.manual || (source === "hangar" && hangarPlatform(p.platform) !== "PAPER") ? "ok" as const : supportOf(p.mcVersion, r.mcVersions, r.loose), upstream: true, stored: null }));
   }
   const toChoice = (r: VRow) => ({ projectId: r.projectId, versionId: r.versionId, versionNumber: r.versionNumber, filename: r.filename, url: r.url, sha512: r.sha512, size: r.size, deps: r.deps, upload: undefined });
   // 保存した版を、入れるファイルの形にする(保存先から送る)
@@ -712,21 +713,21 @@ export function modTools(deps: Deps) {
   }
 
   /**
-   * このアプリで入れていない jar・データパック(only を渡すとその名前だけ)の配布元を、中身から探す(Modrinth は SHA-1、CurseForge はフィンガープリント)。
+   * このアプリで入れていない jar・データパック(only を渡すとその名前だけ)の配布元を、中身から探す(Modrinth は SHA-1、Hangar は SHA-256、CurseForge はフィンガープリント)。
    * 見つかったものは、このアプリで入れたものとして記録し、ライブラリにも載せる
    */
   async function identifyIn(teamId: string, userId: string, target: Target, p: Profile, only?: string) {
     const { row, client, remoteId } = target;
     const known = new Set((await db.select({ f: installedMod.filename }).from(installedMod).where(eq(installedMod.serverId, row.id))).map((r) => r.f));
     const unknown = (await addonsIn(target, p)).filter((f) => !known.has(f.name) && (!only || f.name === only)).slice(0, IDENTIFY_MAX);
-    const hashes: { filename: string; sha1: string; fp: number }[] = [];
+    const hashes: { filename: string; sha1: string; sha256: string; fp: number }[] = [];
     for (const f of unknown) {
       // 同じ名前・大きさ・更新日時の jar は、前に読んだハッシュを使う(比較を開くたびに読み直さない)
       const key = f.modifiedAt ? `${row.id}|${f.dir}/${f.name}|${f.size}|${f.modifiedAt}` : "";
       let h = key ? identifyHashes.get(key) : undefined;
       if (!h) {
         const data = await remote(() => client.readBytes(remoteId, `${f.dir}/${f.name}`, IDENTIFY_BYTES));
-        h = { sha1: createHash("sha1").update(data).digest("hex"), fp: cfFingerprint(data) };
+        h = { sha1: createHash("sha1").update(data).digest("hex"), sha256: createHash("sha256").update(data).digest("hex"), fp: cfFingerprint(data) };
         if (key) {
           if (identifyHashes.size >= 5000) identifyHashes.delete(identifyHashes.keys().next().value!);
           identifyHashes.set(key, h);
@@ -735,14 +736,20 @@ export function modTools(deps: Deps) {
       hashes.push({ filename: f.name, ...h });
     }
     const mr = await fromSource(() => modrinth.byHashes(hashes.map((h) => h.sha1)));
+    // Hangar はプラグインだけ・1 つずつ問い合わせる(つながらなければ、見つからなかったものとして続ける)
+    const hg = new Map<string, Awaited<ReturnType<typeof hangar.byHash>>>();
+    if (hangarPlatform(p.platform)) {
+      for (const h of hashes) if (!mr.has(h.sha1) && h.filename.toLowerCase().endsWith(".jar")) hg.set(h.sha256, await hangar.byHash(h.sha256).catch(() => null));
+    }
     const key = await cfKeyOf(teamId);
-    const rest = hashes.filter((h) => !mr.has(h.sha1)).map((h) => h.fp);
+    const rest = hashes.filter((h) => !mr.has(h.sha1) && !hg.get(h.sha256)).map((h) => h.fp);
     const cf = key && rest.length ? await fromSource(() => curseforgeClient(deps.fetch, key).byFingerprints(rest)) : new Map();
     const found: { filename: string; title: string; source: ItemSource; versionNumber: string }[] = [];
     for (const h of hashes) {
       const m = mr.get(h.sha1);
+      const g = hg.get(h.sha256);
       const c = cf.get(h.fp);
-      const hit = m ? { source: "modrinth" as const, ...m } : c ? { source: "curseforge" as const, ...c } : null;
+      const hit = m ? { source: "modrinth" as const, ...m } : g ? { source: "hangar" as const, ...g } : c ? { source: "curseforge" as const, ...c } : null;
       if (!hit) continue;
       const info = await project(hit.source, hit.projectId, teamId).catch(() => null);
       const title = info?.title || h.filename;

@@ -130,6 +130,20 @@ export function hangarClient(fetch: FetchLike) {
         mcVersions: mcClean(p.supportedPlatforms?.PAPER), updated: String(p.lastUpdated ?? "") } : null;
     },
 
+    /** 中身の sha256 から、配布元の版を探す(Hangar はプロジェクトを返すので、新しい 100 個の版から同じ中身のものを探す。無ければ null) */
+    async byHash(sha256: string): Promise<{ projectId: string; versionId: string; versionNumber: string } | null> {
+      if (!/^[0-9a-f]{64}$/.test(sha256)) return null;
+      const p = (await get(`/versions/hash/${sha256}`)) as Project | null;
+      if (!p || !Number.isInteger(p.id)) return null;
+      for (let offset = 0; offset < 4 * PAGE; offset += PAGE) {
+        const list = await versions(String(p.id), { offset: String(offset) });
+        const v = list.find((x) => ALL.some((hp) => String(x.downloads?.[hp]?.fileInfo?.sha256Hash ?? "").toLowerCase() === sha256));
+        if (v) return { projectId: String(p.id), versionId: String(v.id), versionNumber: String(v.name ?? "").slice(0, 60) };
+        if (list.length < PAGE) break;
+      }
+      return null;
+    },
+
     /** すべての版(サーバーを決めずに、新しい順・25 個まで。アイテムの版と変更内容を見るとき)。ファイルは Paper 向けを先に選ぶ */
     async allVersions(projectId: string): Promise<ItemVersion[]> {
       if (!HANGAR_ID.test(projectId)) return [];

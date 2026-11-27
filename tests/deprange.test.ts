@@ -40,12 +40,24 @@ describe("Fabric の範囲", () => {
     expect(fabric("1.5", ">=1", "<3")).toBe(true);
   });
 
+  it("|| はどれか。演算子つきの x(>=1.20.x など)も読む", () => {
+    expect(fabric("1.0", ">=2 || <0.5")).toBe(false);
+    expect(fabric("0.4", ">=2 || <0.5")).toBe(true);
+    expect(fabric("2.1", ">=2 <3 || 1.0")).toBe(true);
+    expect(fabric("1.0", ">=2 <3 || 1.0")).toBe(true);
+    expect(fabric("3.0", ">=2 <3 || 1.0")).toBe(false);
+    expect(fabric("1.0", ">=2 ||")).toBe(true); // 空の組は読めない
+    for (const [v, r, want] of [["1.20", ">=1.20.x", true], ["1.19.4", ">=1.20.x", false], ["1.20.6", ">1.20.x", false], ["1.21", ">1.20.x", true],
+      ["1.19.4", "<1.20.x", true], ["1.20", "<1.20.x", false], ["1.20.6", "<=1.20.x", true], ["1.21", "<=1.20.x", false],
+      ["1.20.4", "~1.20.x", true], ["1.21", "~1.20.x", false], ["1.0", ">=2.x", false]] as const) {
+      expect(fabric(v, r), `${v} ${r}`).toBe(want);
+    }
+  });
+
   it("読めない版・範囲は満たすとみなす(誤って出さない)", () => {
     expect(fabric("${version}", ">=99")).toBe(true);
     expect(fabric("", ">=99")).toBe(true);
     expect(fabric("1.0", ">=abc")).toBe(true);
-    expect(fabric("1.0", ">=2.x")).toBe(true); // 演算子つきの x は読まない
-    expect(fabric("1.0", ">=2 || <0.5")).toBe(true);
     expect(fabric("1.0", ">=2", "???")).toBe(true); // どれか 1 つでも読めなければ
     expect(fabric("1.0")).toBe(true); // 範囲が空
   });

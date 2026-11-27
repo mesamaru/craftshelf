@@ -43,9 +43,20 @@ function term(t: string, bare: string): Test | null {
   const [, explicit, ver] = t.match(/^(>=|<=|>|<|=|~|\^)?(.+)$/) ?? [];
   if (!ver) return null;
   const op = explicit ?? bare;
-  // 1.20.x・1.20.*: 頭の番号が同じもの(=・版だけのときだけ)
+  // 1.20.x・1.20.*: 版だけ・= なら頭の番号が同じもの。>=1.20.x = 1.20 以上、>1.20.x = 1.21 以上、<1.20.x = 1.20 より前、<=1.20.x = 1.21 より前、~・^ は x を除いた版で
   const wild = ver.match(/^(\d+(?:\.\d+)*)\.[xX*]$/);
-  if (wild) return !explicit || explicit === "=" ? (v) => wild[1].split(".").map(Number).every((n, i) => (v.nums[i] ?? 0) === n) : null;
+  if (wild) {
+    const n = wild[1].split(".").map(Number);
+    const next = [...n.slice(0, -1), n[n.length - 1] + 1];
+    switch (explicit) {
+      case undefined: case "=": return (v) => n.every((x, i) => (v.nums[i] ?? 0) === x);
+      case ">=": return (v) => !below(n)(v);
+      case ">": return (v) => !below(next)(v);
+      case "<": return below(n);
+      case "<=": return below(next);
+      default: return term(explicit + wild[1], bare); // ~・^
+    }
+  }
   const r = parseVersion(ver);
   if (!r) return null;
   const c = (v: V) => compareVersions(v, r);
@@ -60,10 +71,10 @@ function term(t: string, bare: string): Test | null {
   }
 }
 
-// Fabric・Quilt の範囲: 空白で区切ったものは全部(AND)
+// Fabric・Quilt の範囲: 空白で区切ったものは全部(AND)、|| でつないだ組はどれか(OR)
 function fabricRange(s: string, bare: string): Test | null {
-  const terms = s.replace(/(>=|<=|>|<|=|~|\^)\s+/g, "$1").trim().split(/\s+/).filter(Boolean).map((t) => term(t, bare));
-  return terms.some((t) => !t) ? null : (v) => terms.every((t) => t!(v));
+  const groups = s.split("||").map((g) => g.replace(/(>=|<=|>|<|=|~|\^)\s+/g, "$1").trim().split(/\s+/).filter(Boolean).map((t) => term(t, bare)));
+  return groups.some((g) => !g.length || g.some((t) => !t)) ? null : (v) => groups.some((g) => g.every((t) => t!(v)));
 }
 
 // Maven の範囲([1.0,2.0)・[1.0,)・(,2.0]・[1.20.1])。カンマでつないだ組はどれか(OR)。版だけなら「その版以上」

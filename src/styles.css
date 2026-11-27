@@ -495,6 +495,7 @@ a.row, a.chip { color: inherit; text-decoration: none; }
 pre.console { margin: 0; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #0b1220; color: #cbd5e1; border-radius: 16px; padding: 12px 14px;
   height: min(56vh, 520px); overflow: auto; white-space: pre-wrap; word-break: break-all; border: 1px solid var(--line); }
 pre.console .err { color: #ff8a80; } pre.console .warn { color: #ffcc66; } pre.console .muted { color: #64748b; }
+pre.console.reply { height: auto; max-height: 30vh; margin-top: 8px; }
 .cmd { display: flex; gap: 8px; align-items: center; }
 .cmd .input { border-radius: 999px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; padding: 8px 14px; flex: 1; min-width: 0; }
 /* 設定ファイルを広く直す */

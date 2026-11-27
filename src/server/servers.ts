@@ -450,6 +450,16 @@ export function serverService(deps: Deps) {
         detail: { none: "設定しない", command: "コマンド", docker: `Docker(${container})` }[input.control] });
     },
 
+    /** 保存した RCON の設定で list を送り、返事を返す(「RCON を試す」。つながらなければ理由の 502) */
+    async testRcon(headers: Headers, id: string) {
+      const who = await requireTeam(auth, headers, { server: ["update"], ...HOST_ADMIN });
+      await needServerAccess(deps, who, id);
+      const target = await serverOf(deps, who, id);
+      if (target.row.kind !== "local") throw new HttpError(400, "RCON を試せるのは、フォルダのサーバーだけです");
+      const reply: unknown = await remote(() => target.client.command(target.remoteId, "list"));
+      return { reply: String(reply ?? "").replace(/§./g, "").slice(0, 2000) };
+    },
+
     /** 動いているか・CPU・メモリと、Minecraft のサーバーの人数・名前の一部・応答の速さ(ping。つながらなければ null)。5 秒のあいだは前の結果を返す */
     async status(headers: Headers, id: string) {
       const who = await requireTeam(auth, headers);

@@ -64,16 +64,20 @@ export function fileService(deps: Deps) {
       await record({ teamId, userId: me.id, kind: "admin", action: on ? "編集者にも設定ファイルを許す" : "設定ファイルを管理者以上だけにする" });
     },
 
-    /** コンソールにコマンドを送る(編集者以上)。結果はコンソールに出る(ここでは受け取らない) */
-    async command(headers: Headers, serverId: string, command: string) {
+    /**
+     * コンソールにコマンドを送る(編集者以上)。結果はコンソールに出る。
+     * RCON で送るもの(フォルダ・エージェントのサーバー)は、返事も返す(色の印 §x は除く。Pterodactyl は返事が無いので null)
+     */
+    async command(headers: Headers, serverId: string, command: string): Promise<{ reply: string | null }> {
       const who = await requireTeam(auth, headers, { server: ["control"] });
       const { teamId, user: me } = who;
       const cmd = String(command ?? "").trim().replace(/^\//, "");
       if (!cmd) throw new HttpError(400, "コマンドを入力してください");
       if (cmd.length > FILE_LIMITS.commandLength || /[\r\n]/.test(cmd)) throw new HttpError(400, `コマンドは 1 行・${FILE_LIMITS.commandLength} 文字までです`);
       const target = await serverOf(deps, who, serverId);
-      await remote(() => target.client.command(target.remoteId, cmd));
+      const reply: unknown = await remote(() => target.client.command(target.remoteId, cmd));
       await record({ teamId, userId: me.id, kind: "power", action: "コマンドを送る", target: target.row.name, detail: cmd });
+      return { reply: typeof reply === "string" ? reply.replace(/§./g, "").slice(0, 4000) : null };
     },
 
     /** 最近のログ(logs/latest.log の最後の lines 行。編集者以上)。ファイルが無ければ found: false */

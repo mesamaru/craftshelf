@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { setProfile } from "./library-api";
-import { localSettings, listServers, removeServer, renameServer, serverAssignments, setLocalSettings, setServerAssignment } from "./servers-api";
+import { localSettings, listServers, removeServer, renameServer, serverAssignments, setLocalSettings, setServerAssignment, testRcon } from "./servers-api";
 import { copyServer, setAutoUpdate } from "./sets-api";
 import { detectSoftware, installSoftware, rollbackSoftware, setSoftware, softwareBuilds, softwareInfo, updateSoftware } from "./software-api";
 import { SOFTWARE, SOFTWARE_IDS } from "./software";
@@ -420,6 +420,7 @@ function ServerSchedule({ id, admin, onSaved }: { id: string; admin: boolean; on
 function LocalControl({ id, onSaved }: { id: string; onSaved: () => void }) {
   const load = useServerFn(localSettings);
   const save = useServerFn(setLocalSettings);
+  const test = useServerFn(testRcon);
   const [s, setS] = useState<Awaited<ReturnType<typeof localSettings>> | null>(null);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -475,6 +476,19 @@ function LocalControl({ id, onSaved }: { id: string; onSaved: () => void }) {
       {error && <p className="error" role="alert">{error}</p>}
       <div className="sheet-foot">
         {s.hasRconPassword && <Btn kind="red" sm disabled={busy} onClick={() => submit(true)}>RCON のパスワードを消す</Btn>}
+        {s.hasRconPassword && <Btn sm disabled={busy} onClick={async () => {
+          setBusy(true);
+          setError("");
+          setNote("");
+          try {
+            const r = await test({ data: { id } });
+            setNote(`RCON につながりました${r.reply ? `: ${r.reply}` : ""}`);
+          } catch (e) {
+            setError(message(e));
+          } finally {
+            setBusy(false);
+          }
+        }}>RCON を試す</Btn>}
         <span className="grow" />
         <Btn kind="pri" disabled={busy} onClick={() => submit()}>{busy ? "保存しています…" : "保存"}</Btn>
       </div>

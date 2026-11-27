@@ -26,6 +26,7 @@ export function Console({ id, local }: { id: string; local: boolean }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [sendError, setSendError] = useState("");
+  const [reply, setReply] = useState(""); // RCON の返事(フォルダ・エージェントのサーバー)
   const box = useRef<HTMLPreElement>(null);
   const back = useRef(-1); // 呼び戻している位置(-1 = 入力中)
   const recall = (e: KeyboardEvent) => {
@@ -52,8 +53,10 @@ export function Console({ id, local }: { id: string; local: boolean }) {
     setBusy(true);
     setSendError("");
     setNote("");
+    setReply("");
     try {
-      await send({ data: { id, command: cmd } });
+      const r = await send({ data: { id, command: cmd } });
+      setReply(r.reply ?? "");
       const hist = (sentCommands.get(id) ?? []).filter((c) => c !== cmd);
       sentCommands.set(id, [...hist, cmd].slice(-50));
       back.current = -1;
@@ -88,6 +91,7 @@ export function Console({ id, local }: { id: string; local: boolean }) {
         <Info>サーバーが動いているときだけ送れます。結果は上のログに出ます(少し遅れて読み直します)。↑↓ キーで、前に送ったコマンドを呼び戻せます。</Info>
       </form>
       {note && <p className="muted" role="status" translate="no">{note}</p>}
+      {reply && <pre className="console reply" translate="no" aria-label="RCON の返事">{reply}</pre>}
       {sendError && <p className="error" role="alert">{sendError}</p>}
     </>
   );

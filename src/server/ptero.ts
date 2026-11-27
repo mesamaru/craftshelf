@@ -288,9 +288,10 @@ export function pteroClient(baseUrl: string, apiKey: string, fetch: FetchLike, v
       const num = (v: unknown) => (typeof v === "number" ? v : null);
       return { state: String(a.current_state ?? "unknown"), cpu: num(r.cpu_absolute), memory: num(r.memory_bytes), disk: num(r.disk_bytes), uptime: num(r.uptime) };
     },
-    // コンソールにコマンドを送る(動いていないと 502 が返る)
-    async command(ident: string, command: string) {
+    // コンソールにコマンドを送る(動いていないと 502 が返る)。返事(RCON で送るフォルダ・エージェントのサーバーだけ。Pterodactyl は null)
+    async command(ident: string, command: string): Promise<string | null> {
       await req("POST", srv(ident) + "/command", { command });
+      return null;
     },
     async power(ident: string, signal: PowerSignal) {
       if (!POWER_SIGNALS.includes(signal)) throw new PteroError("不正な操作です");

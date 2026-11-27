@@ -95,7 +95,7 @@ export function agentClient(hub: AgentHub, agentId: string, key: string, fetch?:
   return {
     async servers(): Promise<RemoteServer[]> { return []; },
     resources: (_ident: string) => call<Resources>("resources"),
-    command: async (_ident: string, command: string) => { await call("command", { command }); },
+    command: (_ident: string, command: string) => call<string | null>("command", { command }), // RCON の返事(新しいエージェントだけ)
     power: async (_ident: string, signal: PowerSignal) => { await call("power", { signal }); },
     listFiles: (_ident: string, directory: string) => call<RemoteFile[]>("listFiles", { directory }),
     // 古いエージェントが取得先を断ったら(Hangar など)、このアプリが取ってきて配布元の記録と照合し、upload で送る(AGENT_LIMITS.fileBytes まで)

@@ -175,7 +175,7 @@ export function localClient(root: string, fetch: FetchLike, control: Control, op
     async command(_ident: string, command: string) {
       const rc = await rconOf();
       if (!rc) throw new PteroError("コマンドを送るには、起動・停止の設定で RCON のパスワードを入れてください");
-      await rcon("127.0.0.1", rc.port, rc.password, command);
+      return rcon("127.0.0.1", rc.port, rc.password, command); // RCON の返事(コンソールに出す)
     },
 
     async power(_ident: string, signal: PowerSignal) {

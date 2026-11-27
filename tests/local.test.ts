@@ -189,9 +189,11 @@ describe("起動・停止・RCON", () => {
     await servers.power(editor, id, "start");
     for (let i = 0; i < 50 && !existsSync(join(root, "started")); i++) await new Promise((r) => setTimeout(r, 100));
     expect(existsSync(join(root, "started"))).toBe(true);
-    await files.command(editor, id, "say こんにちは");
+    expect(await files.command(editor, id, "say こんにちは")).toEqual({ reply: "ok" }); // RCON の返事を返す
+    expect(await code(servers.testRcon(editor, id))).toBe(403); // 「RCON を試す」は管理者以上
+    expect(await servers.testRcon(owner, id)).toEqual({ reply: "ok" });
     await servers.power(editor, id, "stop"); // 停止のコマンドが無ければ RCON の stop
-    expect(rconGot).toEqual(["say こんにちは", "stop"]);
+    expect(rconGot).toEqual(["say こんにちは", "list", "stop"]);
     expect((await servers.status(owner, id)).state).toBe("running");
   });
 });

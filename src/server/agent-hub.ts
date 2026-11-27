@@ -1,9 +1,10 @@
 // エージェントとのやりとり(ロングポーリング)。サービス側は頼みごとを列に入れ、エージェントが取りに来て、結果を返す。
 // 家の中のエージェントからの外向きの通信だけで動く(家のポートは開けない)。列はこのプロセスの中に持つ
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import type { Ping } from "./mcping";
 import type { JobState, Mode, Plan } from "./extract-safe";
-import { PteroError, type Allocation, type PowerSignal, type RemoteFile, type RemoteServer, type Resources } from "./ptero";
+import type { FetchLike } from "./net";
+import { PteroError, fetchVerified, type Allocation, type PowerSignal, type RemoteFile, type RemoteServer, type Resources } from "./ptero";
 
 export type AgentRequest = { id: string; method: string; args: Record<string, unknown> };
 type Waiting = { req: AgentRequest; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
@@ -84,8 +85,11 @@ export type AgentHub = ReturnType<typeof agentHub>;
 
 const b64 = (d: Uint8Array) => Buffer.from(d).toString("base64");
 
-/** エージェントの中の 1 台のサーバー(key)を、Pterodactyl と同じ形で操作する */
-export function agentClient(hub: AgentHub, agentId: string, key: string) {
+// 古いエージェントが、知らない取得先(あとから足した配布元)を断ったときの答え(src/agent/main.ts の pull)
+const AGENT_REFUSED_HOST = "配布元の外からは取り込みません";
+
+/** エージェントの中の 1 台のサーバー(key)を、Pterodactyl と同じ形で操作する。fetch = エージェントが断った取得先から、このアプリが取ってくるときに使う */
+export function agentClient(hub: AgentHub, agentId: string, key: string, fetch?: FetchLike) {
   const call = <T>(method: (typeof AGENT_METHODS)[number], args: Record<string, unknown> = {}, timeoutMs?: number) =>
     hub.call(agentId, method, { key, ...args }, timeoutMs) as Promise<T>;
   return {
@@ -94,7 +98,20 @@ export function agentClient(hub: AgentHub, agentId: string, key: string) {
     command: async (_ident: string, command: string) => { await call("command", { command }); },
     power: async (_ident: string, signal: PowerSignal) => { await call("power", { signal }); },
     listFiles: (_ident: string, directory: string) => call<RemoteFile[]>("listFiles", { directory }),
-    pull: async (_ident: string, url: string, directory: string, filename: string) => { await call("pull", { url, directory, filename }, 300_000); },
+    // 古いエージェントが取得先を断ったら(Hangar など)、このアプリが取ってきて配布元の記録と照合し、upload で送る(AGENT_LIMITS.fileBytes まで)
+    async pull(_ident: string, url: string, directory: string, filename: string, hash = "") {
+      try {
+        await call("pull", { url, directory, filename }, 300_000);
+      } catch (e) {
+        if (!fetch || !(e instanceof PteroError) || !e.message.includes(AGENT_REFUSED_HOST)) throw e;
+        const tmp = await fetchVerified(fetch, url, hash, AGENT_LIMITS.fileBytes);
+        try {
+          await call("upload", { directory, filename, data: b64(await readFile(tmp)) }, 300_000);
+        } finally {
+          await rm(tmp, { force: true });
+        }
+      }
+    },
     async allocations(): Promise<Allocation[]> { return []; },
     readFile: (_ident: string, file: string) => call<string | null>("readFile", { file }),
     writeFile: async (_ident: string, file: string, text: string) => { await call("writeFile", { file, text }); },

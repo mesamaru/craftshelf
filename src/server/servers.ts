@@ -113,7 +113,7 @@ export async function serverOf(deps: Deps, who: Who | string, id: string) {
   if (s.kind === "agent") {
     const [a] = await deps.db.select().from(agentServer).where(eq(agentServer.serverId, s.id));
     if (!a || !deps.agents) throw new HttpError(404, "エージェントのサーバーの設定が見つかりません");
-    return { row: s, client: agentClient(deps.agents, a.agentId, a.key) as unknown as PteroClient, remoteId: s.id };
+    return { row: s, client: agentClient(deps.agents, a.agentId, a.key, deps.fetch) as unknown as PteroClient, remoteId: s.id };
   }
   if (s.kind !== "ptero" || !s.pteroConnectionId || !s.remoteId) throw new HttpError(400, "このサーバーはまだ操作できません");
   const { client } = await connectionOf(deps, teamId, s.pteroConnectionId);

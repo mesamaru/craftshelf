@@ -1,4 +1,5 @@
 // エージェント: やりとりの列・登録とトークン・エージェントのサーバーをいつもの処理で操作する(エージェントは同じプロセスで動かす)
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import { agentService } from "~/server/agents";
 import { fileService } from "~/server/files";
 import { HttpError } from "~/server/guard";
 import { libraryService } from "~/server/library";
+import type { FetchLike } from "~/server/net";
 import { PteroError } from "~/server/ptero";
 import { serverService } from "~/server/servers";
 import { setup } from "./helpers";
@@ -79,6 +81,33 @@ describe("やりとりの列", () => {
     } finally {
       AGENT_LIMITS.fileBytes = keep;
     }
+  });
+});
+
+describe("古いエージェントが取得先を断ったとき", () => {
+  it("このアプリが取ってきて照合し、upload で送る。合わなければ送らない", async () => {
+    const h = agentHub();
+    const body = new TextEncoder().encode("jar:hangar");
+    const sha256 = createHash("sha256").update(body).digest("hex");
+    const cdn: FetchLike = async (url) => (new URL(url).host === "hangarcdn.papermc.io" ? new Response(body) : new Response(null, { status: 404 }));
+    const sent: Record<string, unknown>[] = [];
+    // 古いエージェントのふり: pull は断り、upload は受け取る
+    const old = async () => {
+      for (let i = 0; i < 4; i++) {
+        for (const r of await h.poll("a9", 200)) {
+          if (r.method === "pull") h.result("a9", r.id, false, null, "配布元の外からは取り込みません");
+          else { sent.push(r.args); h.result("a9", r.id, true, null); }
+        }
+      }
+    };
+    const c = agentClient(h, "a9", "home", cdn);
+    const url = "https://hangarcdn.papermc.io/plugins/a/b/versions/1/PAPER/b.jar";
+    void old();
+    await c.pull("", url, "plugins", "b.jar", sha256);
+    expect(sent).toEqual([{ key: "home", directory: "plugins", filename: "b.jar", data: Buffer.from(body).toString("base64") }]);
+    void old();
+    await expect(c.pull("", url, "plugins", "b.jar", "0".repeat(64))).rejects.toThrow("配布元の記録と合わない");
+    expect(sent.length).toBe(1);
   });
 });
 

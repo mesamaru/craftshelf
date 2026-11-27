@@ -54,6 +54,46 @@ export async function bodyToFile(res: Response, maxBytes: number, path: string) 
     throw e instanceof PteroError ? e : new PteroError("ファイルを取ってこられませんでした(途中で切れました)");
   }
 }
+/**
+ * 配布元のファイルを一時ファイルに少しずつ取ってくる(取得先と転送は PULL_HOSTS だけ・3 回まで)。
+ * 中身が配布元の記録(hash。sha512・sha256・sha1 を長さで見分ける)と合わなければ消して失敗にする。返した一時ファイルは呼んだ側が消す
+ */
+export async function fetchVerified(verified: FetchLike, url: string, hash: string, maxBytes: number): Promise<string> {
+  const tmp = join(tmpdir(), `craftshelf-pull-${randomBytes(8).toString("hex")}.part`);
+  try {
+    for (let hop = 0; ; hop++) {
+      const u = new URL(url);
+      if (u.protocol !== "https:" || !PULL_HOSTS.has(u.host)) throw new PteroError("配布元の外のファイルは取ってきません");
+      let res: Response;
+      try {
+        res = await verified(url, { redirect: "manual", signal: AbortSignal.timeout(transferTimeout(maxBytes)) });
+      } catch {
+        throw new PteroError("配布元からファイルを取ってこられませんでした");
+      }
+      const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+      if (to) {
+        await res.body?.cancel().catch(() => {});
+        if (hop >= 3) throw new PteroError("配布元からファイルを取ってこられませんでした(転送が多すぎます)");
+        url = new URL(to, url).toString();
+        continue;
+      }
+      if (!res.ok) throw new PteroError(`ファイルを取ってこられませんでした(HTTP ${res.status})`);
+      await bodyToFile(res, maxBytes, tmp);
+      break;
+    }
+    const algo = /^[0-9a-f]+$/i.test(hash) ? ({ 128: "sha512", 64: "sha256", 40: "sha1" } as Record<number, string>)[hash.length] ?? "" : "";
+    if (algo) {
+      const h = createHash(algo);
+      for await (const chunk of createReadStream(tmp)) h.update(chunk as Buffer);
+      if (h.digest("hex") !== hash.toLowerCase()) throw new PteroError("取ってきたファイルが配布元の記録と合わないので、サーバーに送りませんでした");
+    }
+    return tmp;
+  } catch (e) {
+    await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
 const allocationOf = (a: Record<string, unknown>): Allocation => ({
   ip: String(a.ip ?? ""), alias: String(a.ip_alias ?? ""), port: Number(a.port ?? 0), notes: String(a.notes ?? ""), isDefault: !!a.is_default,
 });
@@ -216,37 +256,10 @@ export function pteroClient(baseUrl: string, apiKey: string, fetch: FetchLike, v
     return `/api/client/servers/${ident}`;
   };
 
-  // パネルが取り込みを断ったとき: このアプリが一時ファイルに少しずつ取ってきて(取得先と転送は PULL_HOSTS だけ・3 回まで)、upload で送る。
-  // 中身が配布元の記録(hash)と合わなければ送らない(サーバーに残さない)
+  // パネルが取り込みを断ったとき: このアプリが取ってきて(fetchVerified)、upload で送る
   async function relay(ident: string, url: string, directory: string, filename: string, hash: string) {
-    const tmp = join(tmpdir(), `craftshelf-pull-${randomBytes(8).toString("hex")}.part`);
+    const tmp = await fetchVerified(verified, url, hash, PULL_RELAY.bytes);
     try {
-      for (let hop = 0; ; hop++) {
-        const u = new URL(url);
-        if (u.protocol !== "https:" || !PULL_HOSTS.has(u.host)) throw new PteroError("配布元の外のファイルは取ってきません");
-        let res: Response;
-        try {
-          res = await verified(url, { redirect: "manual", signal: AbortSignal.timeout(transferTimeout(PULL_RELAY.bytes)) });
-        } catch {
-          throw new PteroError("配布元からファイルを取ってこられませんでした");
-        }
-        const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
-        if (to) {
-          await res.body?.cancel().catch(() => {});
-          if (hop >= 3) throw new PteroError("配布元からファイルを取ってこられませんでした(転送が多すぎます)");
-          url = new URL(to, url).toString();
-          continue;
-        }
-        if (!res.ok) throw new PteroError(`ファイルを取ってこられませんでした(HTTP ${res.status})`);
-        await bodyToFile(res, PULL_RELAY.bytes, tmp);
-        break;
-      }
-      const algo = /^[0-9a-f]+$/i.test(hash) ? ({ 128: "sha512", 64: "sha256", 40: "sha1" } as Record<number, string>)[hash.length] ?? "" : "";
-      if (algo) {
-        const h = createHash(algo);
-        for await (const chunk of createReadStream(tmp)) h.update(chunk as Buffer);
-        if (h.digest("hex") !== hash.toLowerCase()) throw new PteroError("取ってきたファイルが配布元の記録と合わないので、サーバーに送りませんでした");
-      }
       await base.upload(ident, directory, filename, tmp);
     } finally {
       await rm(tmp, { force: true });

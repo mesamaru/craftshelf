@@ -12,6 +12,7 @@ export class ModrinthError extends Error {}
 // mcVersions = 対応する Minecraft が分かるとき(SpigotMC の「試した版」)
 export type Hit = { projectId: string; slug: string; title: string; summary: string; downloads: number; iconUrl: string; author: string; mcVersions?: string[] };
 // deps: 一緒に入れる必要がある前提(Modrinth の required)のプロジェクトの ID
+// sha512 = 配布元が記録している中身の hash(Modrinth は sha512・CurseForge は sha1・Hangar は sha256。長さで見分ける。無ければ空)
 export type FileChoice = { projectId: string; versionId: string; versionNumber: string; filename: string; url: string; sha512: string; size: number; deps?: string[] };
 
 // Modrinth の版 → 入れるファイル(CDN の外・安全でない名前のものは null)

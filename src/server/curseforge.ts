@@ -23,7 +23,9 @@ export class CurseForgeError extends Error {}
 type Mod = { id: number; name: string; slug: string; summary: string; downloadCount: number; classId: number; logo?: { thumbnailUrl?: string } | null; allowModDistribution?: boolean | null;
   latestFilesIndexes?: { gameVersion?: string }[]; dateModified?: string };
 type File = { id: number; displayName: string; fileName: string; downloadUrl: string | null; fileDate: string; releaseType: number; gameVersions: string[]; fileLength: number;
-  dependencies?: { modId: number; relationType: number }[] };
+  hashes?: { value?: string; algo?: number }[]; dependencies?: { modId: number; relationType: number }[] };
+// 配布元が記録している sha1(algo 1。代わりに送るときに照合する)
+const sha1Of = (f: File) => String(f.hashes?.find((h) => h.algo === 1 && /^[0-9a-f]{40}$/i.test(String(h.value)))?.value ?? "");
 const REQUIRED = 3; // relationType: 3 = 必須の前提
 const depsOf = (f: File, self: string) => [...new Set((f.dependencies ?? []).filter((d) => d.relationType === REQUIRED && Number.isInteger(d.modId)).map((d) => String(d.modId)))].filter((d) => d !== self);
 
@@ -68,7 +70,7 @@ export function curseforgeClient(fetch: FetchLike, apiKey: string) {
   // 取り込めるファイル(CurseForge の CDN にあり、名前が安全なもの)
   const okFile = (f: File) => !!f.downloadUrl && CF_HOSTS.includes(new URL(f.downloadUrl).host) && SAFE_FILE.test(f.fileName);
   const choiceOf = (projectId: string, f: File): FileChoice => ({
-    projectId, versionId: String(f.id), versionNumber: f.displayName.replace(/\.jar$/i, "").slice(0, 60), filename: f.fileName, url: f.downloadUrl!, sha512: "", size: f.fileLength, deps: depsOf(f, projectId),
+    projectId, versionId: String(f.id), versionNumber: f.displayName.replace(/\.jar$/i, "").slice(0, 60), filename: f.fileName, url: f.downloadUrl!, sha512: sha1Of(f), size: f.fileLength, deps: depsOf(f, projectId),
   });
   const hit = (m: Mod): Hit => ({ projectId: String(m.id), slug: pathOf(m), title: m.name, summary: m.summary ?? "", downloads: Number(m.downloadCount ?? 0), iconUrl: icon(m), author: "" });
 
@@ -122,7 +124,7 @@ export function curseforgeClient(fetch: FetchLike, apiKey: string) {
       if (!CF_ID.test(projectId) || !CF_ID.test(fileId)) return null;
       const f = (await get(`/mods/${projectId}/files/${fileId}`))?.data as File | undefined;
       if (!f || !okFile(f)) return null;
-      return { projectId, versionId: String(f.id), versionNumber: f.displayName.replace(/\.jar$/i, "").slice(0, 60), filename: f.fileName, url: f.downloadUrl!, sha512: "", size: f.fileLength };
+      return { projectId, versionId: String(f.id), versionNumber: f.displayName.replace(/\.jar$/i, "").slice(0, 60), filename: f.fileName, url: f.downloadUrl!, sha512: sha1Of(f), size: f.fileLength };
     },
 
     /** プロジェクトの名前などを、まとめて取る(ID → 中身) */

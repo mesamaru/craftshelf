@@ -241,7 +241,7 @@ export function pteroClient(baseUrl: string, apiKey: string, fetch: FetchLike, v
         await bodyToFile(res, PULL_RELAY.bytes, tmp);
         break;
       }
-      const algo = /^[0-9a-f]{128}$/i.test(hash) ? "sha512" : /^[0-9a-f]{40}$/i.test(hash) ? "sha1" : "";
+      const algo = /^[0-9a-f]+$/i.test(hash) ? ({ 128: "sha512", 64: "sha256", 40: "sha1" } as Record<number, string>)[hash.length] ?? "" : "";
       if (algo) {
         const h = createHash(algo);
         for await (const chunk of createReadStream(tmp)) h.update(chunk as Buffer);
@@ -293,7 +293,7 @@ export function pteroClient(baseUrl: string, apiKey: string, fetch: FetchLike, v
       }));
     },
     // URL のファイルを、Pterodactyl(Wings)に直接取り込ませる。このアプリはファイルを持たない。
-    // パネルが取り込みを断ったら(設定で止められているなど)、このアプリが取ってきて送る。hash(sha512 か sha1)があれば、送る前に確かめる
+    // パネルが取り込みを断ったら(設定で止められているなど)、このアプリが取ってきて送る。hash(sha512・sha256・sha1)があれば、送る前に確かめる
     async pull(ident: string, url: string, directory: string, filename: string, hash = "") {
       if ((noPull.get(memoKey) ?? 0) > Date.now()) return relay(ident, url, directory, filename, hash);
       try {

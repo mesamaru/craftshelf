@@ -22,7 +22,7 @@ const PLATFORM_OF: Partial<Record<Platform, HPlatform>> = { paper: "PAPER", purp
 export const hangarPlatform = (p: Platform): HPlatform | null => PLATFORM_OF[p] ?? null;
 const ALL: HPlatform[] = ["PAPER", "VELOCITY", "WATERFALL"];
 
-type Download = { fileInfo?: { name?: string; sizeBytes?: number } | null; externalUrl?: string | null; downloadUrl?: string | null };
+type Download = { fileInfo?: { name?: string; sizeBytes?: number; sha256Hash?: string } | null; externalUrl?: string | null; downloadUrl?: string | null };
 type Version = {
   id: number; projectId: number; name: string; createdAt: string; description?: string; channel?: { name?: string; flags?: string[] };
   downloads?: Partial<Record<string, Download>>; pluginDependencies?: Partial<Record<string, { projectId?: number | null; required?: boolean }[]>>;
@@ -53,7 +53,8 @@ function fileOf(v: Version, hp: HPlatform): FileChoice | null {
   if (!url.startsWith(CDN) || !SAFE_JAR.test(name)) return null;
   const projectId = String(v.projectId);
   const deps = (v.pluginDependencies?.[hp] ?? []).filter((x) => x.required && Number.isInteger(x.projectId)).map((x) => String(x.projectId));
-  return { projectId, versionId: String(v.id), versionNumber: String(v.name ?? "").slice(0, 60), filename: jarName(name, String(v.name ?? "")), url, sha512: "",
+  return { projectId, versionId: String(v.id), versionNumber: String(v.name ?? "").slice(0, 60), filename: jarName(name, String(v.name ?? "")), url,
+    sha512: /^[0-9a-f]{64}$/i.test(String(d?.fileInfo?.sha256Hash)) ? String(d?.fileInfo?.sha256Hash) : "",
     size: Number(d?.fileInfo?.sizeBytes ?? 0), deps: [...new Set(deps)].filter((x) => x !== projectId) };
 }
 // 対応する Minecraft(Paper 向けのものだけ。プロキシの platformDependencies はプロキシの版なので使わない)

@@ -92,6 +92,17 @@ describe("パネルが取り込みを断ったとき", () => {
     expect(await code(lib.install(owner, id, "CCCCCCCC"))).toBe(502);
   });
 
+  it("sha256(Hangar)・sha1(CurseForge)の記録とも照合する", async () => {
+    const c = pteroClient("https://relay.example.com", KEY, fake);
+    const before = uploads.length;
+    const h = (a: string, b: Uint8Array) => createHash(a).update(b).digest("hex");
+    await expect(c.pull("abcd1234", "https://cdn.modrinth.com/data/CCCCCCCC/x.jar", "plugins", "c.jar", h("sha256", jar("c")))).rejects.toThrow("配布元の記録と合わない");
+    await expect(c.pull("abcd1234", "https://cdn.modrinth.com/data/CCCCCCCC/x.jar", "plugins", "c.jar", h("sha1", jar("c")))).rejects.toThrow("配布元の記録と合わない");
+    expect(uploads.length).toBe(before);
+    await c.pull("abcd1234", "https://cdn.modrinth.com/data/AAAAAAAA/x.jar", "plugins", "a.jar", h("sha256", jar("a")));
+    expect(uploads.length).toBe(before + 1);
+  });
+
   it("配布元の外へ転送されたら取ってこない", async () => {
     const c = pteroClient("https://relay.example.com", KEY, fake);
     const before = uploads.length;

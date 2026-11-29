@@ -116,7 +116,7 @@ export const addLibraryItemFromUrl = createServerFn({ method: "POST" })
 
 export const editLibraryItem = createServerFn({ method: "POST" })
   .validator(z.object({ itemId: iid, projectType: z.string().max(10), loaders: z.array(z.string().max(20)).max(20).nullable(),
-    mcVersions: z.array(z.string().max(10)).max(60).nullable(), channel: z.string().max(10) }))
+    mcVersions: z.array(z.string().max(10)).max(60).nullable(), channel: z.string().max(10), title: z.string().max(200).optional() }))
   .handler(async ({ data }) => (await svc()).editItem(headers(), data.itemId, data));
 
 export const relinkLibraryItem = createServerFn({ method: "POST" })

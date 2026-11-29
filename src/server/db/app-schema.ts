@@ -114,6 +114,8 @@ export const libraryItem = pgTable(
     keepVersions: integer("keep_versions"),
     // 03.63.00 から。保存を有効にしたアイテムの、いちばん新しい版を保存先に取ってきた(確かめた)時刻(1 日ごと)
     savedCheckedAt: timestamp("saved_checked_at"),
+    // 0.04.39 から。管理者が名前を付けた(true のあいだ、配布元から読み直しても title を上書きしない)
+    titleSet: boolean("title_set").notNull().default(false),
   },
   (t) => [uniqueIndex("library_item_team_project_uq").on(t.teamId, t.source, t.projectId)],
 );

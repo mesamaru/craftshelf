@@ -344,6 +344,13 @@
       "when": 1795809802134,
       "tag": "0048_milky_post",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795970063521,
+      "tag": "0049_overconfident_goblin_queen",
+      "breakpoints": true
     }
   ]
 }

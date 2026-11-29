@@ -1,0 +1,1 @@
+ALTER TABLE "library_item" ADD COLUMN "title_set" boolean DEFAULT false NOT NULL;

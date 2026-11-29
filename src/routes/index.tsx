@@ -804,11 +804,12 @@ function ItemInfo({ item, cat }: { item: CatItem; cat: Catalog }) {
   );
 }
 
-// アイテムの情報を直す(管理者以上。✎ で開く): 種類・動く作り・対応 MC・受け取る版・配布元の付け替え
+// アイテムの情報を直す(管理者以上。✎ で開く): 名前・種類・動く作り・対応 MC・受け取る版・配布元の付け替え
 const listOf = (s: string) => (s.trim() ? s.split(/[,、\s]+/).filter(Boolean) : null);
 function EditInfo({ item, teamChannel, onDone, onClose }: { item: CatItem; teamChannel: Channel; onDone: () => void; onClose: () => void }) {
   const save = useServerFn(editLibraryItem);
   const relink = useServerFn(relinkLibraryItem);
+  const [title, setTitle] = useState(item.title);
   const [type, setType] = useState(item.projectType);
   const [loaders, setLoaders] = useState((item.loaders ?? []).join(", "));
   const [mc, setMc] = useState((item.mcVersions ?? []).join(", "));
@@ -840,6 +841,10 @@ function EditInfo({ item, teamChannel, onDone, onClose }: { item: CatItem; teamC
       <section className="group">
         <div className="row column files">
           <label className="edit-field">
+            <span className="muted small">名前(空にすると配布元の名前に戻す)</span>
+            <input value={title} disabled={busy} maxLength={200} translate="no" onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          <label className="edit-field">
             <span className="muted small">種類</span>
             <select value={type} disabled={busy} onChange={(e) => setType(e.target.value)}>
               {ITEM_TYPE_IDS.map((t) => <option key={t} value={t}>{ITEM_TYPES[t]}</option>)}
@@ -861,7 +866,7 @@ function EditInfo({ item, teamChannel, onDone, onClose }: { item: CatItem; teamC
             </select>
           </label>
           <span className="chips"><Btn kind="pri" sm disabled={busy}
-            onClick={() => run(async () => { await save({ data: { itemId: item.id, projectType: type, loaders: listOf(loaders), mcVersions: listOf(mc), channel } }); return "保存しました"; })}>
+            onClick={() => run(async () => { await save({ data: { itemId: item.id, projectType: type, loaders: listOf(loaders), mcVersions: listOf(mc), channel, title } }); return "保存しました"; })}>
             {busy ? "保存しています…" : "保存"}
           </Btn><Btn sm onClick={onClose}>閉じる</Btn></span>
           {item.source !== "upload" && <>

@@ -317,7 +317,9 @@ export function modTools(deps: Deps) {
     const set = { title: p.title, slug: p.slug, ...(p.iconUrl ? { iconUrl: p.iconUrl } : {}) };
     const [row] = await db.insert(libraryItem)
       .values({ id: randomUUID(), teamId, source, projectId, projectType: p.projectType, addedBy: userId, iconUrl: p.iconUrl, ...set })
-      .onConflictDoUpdate({ target: [libraryItem.teamId, libraryItem.source, libraryItem.projectId], set })
+      // 管理者が付けた名前(title_set)は上書きしない
+      .onConflictDoUpdate({ target: [libraryItem.teamId, libraryItem.source, libraryItem.projectId],
+        set: { ...set, title: sql`case when ${libraryItem.titleSet} then ${libraryItem.title} else excluded.title end` } })
       .returning({ id: libraryItem.id });
     return row.id;
   }
@@ -1110,7 +1112,7 @@ export function libraryService(deps: Deps) {
      * アイテムの情報を直す(管理者以上): 種類・動く作り・対応 MC(null = 配布元のとおり)・受け取る版("" = チームの既定)。
      * 動く作り・対応 MC を直すと、入れる版を選ぶときにもそれを使う(対応 MC がサーバーのバージョンを含めば、配布元の対応 MC では絞らない)
      */
-    async editItem(headers: Headers, itemId: string, input: { projectType: string; loaders: string[] | null; mcVersions: string[] | null; channel: string }) {
+    async editItem(headers: Headers, itemId: string, input: { projectType: string; loaders: string[] | null; mcVersions: string[] | null; channel: string; title?: string }) {
       const { teamId, user } = await requireTeam(auth, headers, { member: ["update"] });
       const i = await itemOf(teamId, itemId);
       if (!isItemType(input.projectType)) throw new HttpError(400, "種類を選んでください");
@@ -1119,6 +1121,12 @@ export function libraryService(deps: Deps) {
       if (loaders?.some((l) => !LOADERS.includes(l))) throw new HttpError(400, `動く作りは ${LOADERS.join("・")} から選んでください`);
       const mc = input.mcVersions && [...new Set(input.mcVersions.map((v) => v.trim()).filter(Boolean))];
       if (mc?.some((v) => !MC_VERSION.test(v)) || (mc?.length ?? 0) > 50) throw new HttpError(400, "対応 MC は 1.21.1 や 1.20 のように、カンマで区切って入力してください(50 個まで)");
+      // 名前: 変えたら管理者の名前として残す。空にすると、次に配布元から読んだときの名前に戻す(まとめはしない。同じ名前のアイテムがあっても別のまま)
+      const title = input.title?.trim();
+      if (title !== undefined && title !== i.title) {
+        await db.update(libraryItem).set(title ? { title, titleSet: true } : { titleSet: false }).where(eq(libraryItem.id, i.id));
+        await record({ teamId, userId: user.id, kind: "admin", action: "アイテムの名前を変える", target: i.title, detail: title || "配布元の名前に戻す" });
+      }
       await db.update(libraryItem).set({ projectType: input.projectType, channel: input.channel,
         loaders: loaders?.length ? JSON.stringify(loaders) : "", mcVersions: mc?.length ? JSON.stringify(mc) : "" }).where(eq(libraryItem.id, i.id));
       forgetLatest(teamId, i.source, i.projectId); // 受け取る版・動く作り・対応 MC は、入れる版の選び方に効く
@@ -1142,7 +1150,7 @@ export function libraryService(deps: Deps) {
       if (dup) throw new HttpError(400, `そのプロジェクトは、もうライブラリにあります(${dup.title})`);
       const p = await project(r.source, r.projectId, teamId);
       if (!p) throw new HttpError(404, `${SOURCE_LABEL[r.source]} にこのプロジェクトが見つかりません`);
-      await db.update(libraryItem).set({ source: r.source, projectId: r.projectId, title: p.title || r.projectId, slug: p.slug, iconUrl: p.iconUrl, upstreamMc: "[]", infoAt: null })
+      await db.update(libraryItem).set({ source: r.source, projectId: r.projectId, title: p.title || r.projectId, titleSet: false, slug: p.slug, iconUrl: p.iconUrl, upstreamMc: "[]", infoAt: null })
         .where(eq(libraryItem.id, i.id));
       const mine = (await db.select({ id: server.id }).from(server).where(eq(server.teamId, teamId))).map((x) => x.id);
       if (mine.length) {

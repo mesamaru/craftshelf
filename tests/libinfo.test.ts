@@ -219,6 +219,20 @@ describe("アイテムの情報を直す・受け取る版", () => {
     expect(await item("LuckPerms")).toMatchObject({ loaders: null, mcVersions: null, channel: "" });
   });
 
+  it("名前を変えると、配布元から読み直しても残る。空にすると配布元の名前に戻る", async () => {
+    await lib.addItem(owner, OTHER);
+    const o = await item("OtherPerms");
+    const base = { projectType: "plugin", loaders: null, mcVersions: null, channel: "" };
+    const title = async () => (await lib.catalog(viewer)).items.find((x) => x.id === o.id)!.title;
+    await lib.editItem(owner, o.id, { ...base, title: "  権限(別) " });
+    expect(await title()).toBe("権限(別)");
+    await lib.addItem(owner, OTHER); // 配布元から読み直す
+    expect(await title()).toBe("権限(別)");
+    await lib.editItem(owner, o.id, { ...base, title: "" });
+    await lib.addItem(owner, OTHER);
+    expect(await title()).toBe("OtherPerms");
+  });
+
   it("対応 MC を直して、サーバーのバージョンを含むなら、配布元の対応 MC では絞らない。動く作りも直したものを使う", async () => {
     await lib.addItem(owner, OTHER);
     const o = await item("OtherPerms");

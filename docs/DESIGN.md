@@ -181,6 +181,7 @@ v02(Python、`main`)は、v03 へ移れるようにしたところで更新を�
 - 時刻: 表の時刻は `timestamp`(時間帯なし)で、Drizzle は UTC として読み書きする。データベースのつなぎの時間帯を UTC にしている(`db/index.ts`。PGlite はパソコン・コンテナの時間帯を使うため。移行は切り替える前に流し、`0025_time_utc` がそれまでの時間帯で `now()` が入れた時刻を UTC に直した)。画面では利用者の時刻で出す。
 
 - Modpack(`modpack.ts`): ファイルを持たないので、.mrpack は `modrinth.index.json` の mods/ の SHA-1 で Modrinth の版を探し(env.server が unsupported のものは飛ばす)、CurseForge は `manifest.json` の projectID を使う。名前はまとめて取り(Modrinth `/projects`・CurseForge `POST /mods`)、ライブラリに Mod として載せ、同じ名前のセットを作る。overrides は、サーバーを選んだときだけ、テキストの設定ファイル(`files.editable`)を 300 個まで書き込む(上書きする前の中身は `server_file_history` に残す)。
+- Modpack の未登録の jar と外部 URL(0.04.43 から。自分用の版だけ。サービス版は今までどおり「見つからない」に出す): Modrinth にハッシュで見つからない .mrpack のファイルは、`downloads` の URL が許した先(`EXTERNAL_HOSTS` = .mrpack の決まりの cdn.modrinth.com・github.com・raw.githubusercontent.com・gitlab.com と、GitHub のリリースの転送先)のときだけ取ってきて(50 MB まで・転送 3 回まで)、sha512(無ければ sha1)が合えばアップロードとしてライブラリに載せ、セットにも入れる。`overrides/mods/*.jar`(.mrpack は server-overrides も、CurseForge は manifest の overrides)は、Modrinth で見つかればそのプロジェクト、無ければアップロードとして載せる。同じ中身がもうあれば、そのアイテムを使う。
 
 - v02 から移る: v02 のパネル(`v03switch.py`)は GitHub のリリース `v03.xx.xx`(安定版)と `dev-v03.xx.xx`(開発版)の一式を取ってきて乗り換える(同じ版なら安定版)。安定版は `release-v03.yml` が作る(「最新」にはしない。v02 のインストーラー版が最新の正式リリースを見るため)。取り込み直すときは `reimport-pending` を置いて終了し、次の起動で `applyPendingReimport` が v03 のデータを `before-reimport-<日時>` に移す(データベースが空になるので、いつもどおり v02 から取り込む)。
 

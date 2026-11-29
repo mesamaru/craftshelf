@@ -663,7 +663,7 @@ function FromModpack({ onCreated, servers }: { onCreated: () => void; servers: {
       const res = await fetch(`/api/modpack?filename=${encodeURIComponent(file.name)}${server ? `&server=${encodeURIComponent(server)}` : ""}${noSet ? "&noset=1" : ""}${client ? "&client=1" : ""}`, { method: "POST", body: file });
       const j = await res.json();
       if (!res.ok) throw new Error(j.message ?? "読み込めませんでした");
-      setNote(`${j.setId ? `セット「${j.name}」を作りました` : `「${j.name}」をライブラリに載せました`}(${j.added} 件)${j.skipped ? `。サーバーでは動かないもの ${j.skipped} 件は飛ばしました` : ""}${j.missing.length ? `。見つからなかったもの: ${j.missing.join("、")}` : ""}${j.overrides ? `。設定ファイルを ${j.overrides.written} 個書き込みました` : ""}`);
+      setNote(`${j.setId ? `セット「${j.name}」を作りました` : `「${j.name}」をライブラリに載せました`}(${j.added} 件)${j.skipped ? `。サーバーでは動かないもの ${j.skipped} 件は飛ばしました` : ""}${j.uploaded?.length ? `。配布元が分からず、アップロードとして載せたもの: ${j.uploaded.join("、")}` : ""}${j.missing.length ? `。見つからなかったもの: ${j.missing.join("、")}` : ""}${j.overrides ? `。設定ファイルを ${j.overrides.written} 個書き込みました` : ""}`);
       onCreated();
     } catch (e) {
       setError(message(e));

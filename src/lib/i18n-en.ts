@@ -2599,6 +2599,7 @@ export const EN_RULES: [RegExp, To][] = [
   [/^セット「(.+?)」を作りました\((\d+) 件\)/, "Created set “$1” ($2 items)"],
   [/^「(.+?)」をライブラリに載せました\((\d+) 件\)/, "Added “$1” to the library ($2 items)"],
   [/。サーバーでは動かないもの (\d+) 件は飛ばしました/, ". Skipped $1 client-only items"],
+  [/。配布元が分からず、アップロードとして載せたもの: /, ". Added as uploads (source unknown): "],
   [/^(.+?) から戻しますか[?？]パネルが再起動し、いまのデータと入れ替えます(いまのデータは消さずに残します)$/, "Restore from $1? The panel restarts and replaces the current data (the current data is kept)"],
   [/^ を展開した$/, " extracted"], [/^ を外した$/, " removed"], [/^ を更新した$/, " updated"], [/^ を入れた$/, " installed"],
   [/ · 前の版 /, " · previous "],

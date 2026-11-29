@@ -99,3 +99,43 @@ describe("Modpack の設定ファイル(overrides)", () => {
     expect((await fileService(deps).historyContent(owner, id, f.history[0].id)).content).toBe("motd=old\n");
   });
 });
+
+describe("Modpack の未登録の jar と外部 URL(自分用の版)", () => {
+  it("Modrinth に無いものは、許した先の URL から取ってハッシュが合えばアップロードとして載せる。overrides/mods の jar も載せる。合わない・許さない先は見つからないに出す", async () => {
+    const { createHash } = await import("node:crypto");
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const plugin = (n: string) => makeZip({ "plugin.yml": `name: ${n}\nversion: 1.0\nmain: a.B\n` }, false);
+    const ext = plugin("ExtPlugin");
+    const hosts: string[] = [];
+    const fetch2: FetchLike = async (url, init) => {
+      const u = new URL(url);
+      if (u.host === "api.modrinth.com") return fake(url, init);
+      hosts.push(u.host);
+      if (u.host === "github.com") return new Response(null, { status: 302, headers: { location: "https://objects.githubusercontent.com/ext.jar" } });
+      if (u.host === "objects.githubusercontent.com") return new Response(ext);
+      throw new Error("想定外の接続先: " + url);
+    };
+    const t2 = await setup({ mode: "self" });
+    const deps = { db: t2.db, auth: t2.auth, secret: SECRET, fetch: fetch2, local: { dataDir: mkdtempSync(join(tmpdir(), "cs-mp-")) } };
+    const own = t2.headers(await t2.signUp("オーナー", "owner@example.com"));
+    const sha512 = createHash("sha512").update(ext).digest("hex");
+    const pack = makeZip({
+      "modrinth.index.json": JSON.stringify({ name: "Ext", versionId: "1", files: [
+        { path: "mods/sodium.jar", hashes: { sha1: "a".repeat(40) } },
+        { path: "mods/ext.jar", hashes: { sha1: "e".repeat(40), sha512 }, downloads: ["https://github.com/x/y/releases/download/1/ext.jar"] },
+        { path: "mods/bad.jar", hashes: { sha1: "f".repeat(40), sha512: "0".repeat(128) }, downloads: ["https://github.com/x/y/releases/download/1/ext.jar"] },
+        { path: "mods/evil.jar", hashes: { sha1: "9".repeat(40) }, downloads: ["https://example.com/evil.jar"] },
+      ] }),
+      "overrides/mods/Local.jar": plugin("LocalPlugin"),
+    });
+    const r = await modpackService(deps).import(own, "ext.mrpack", pack);
+    expect(r.uploaded.sort()).toEqual(["Local.jar", "ext.jar"]);
+    expect(r.missing.sort()).toEqual(["bad.jar", "evil.jar"]);
+    expect(hosts).not.toContain("example.com");
+    const items = (await libraryService(deps).catalog(own)).items.map((i) => [i.title, i.source]).sort();
+    expect(items).toEqual([["ExtPlugin", "upload"], ["LocalPlugin", "upload"], ["Sodium", "modrinth"]]);
+    expect((await setService(deps).list(own))[0].items.length).toBe(3);
+  });
+});

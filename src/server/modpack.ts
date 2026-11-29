@@ -2,17 +2,17 @@
 // v03 はファイルを持たないので、Modrinth の .mrpack はファイルの SHA-1 で Modrinth のプロジェクトを、
 // CurseForge の Modパック(manifest.json)はプロジェクトの ID を、ライブラリに載せる。サーバーでは動かないもの(env.server が unsupported)は飛ばす
 // ライブラリの Modパック(03.58.00 から): 配布元(Modrinth・CurseForge)のいちばん新しい版か、アップロードしたファイルを読んで、同じようにセットを作る
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, count, desc, eq } from "drizzle-orm";
 import { addonSet, addonSetItem, libraryFile, libraryItem, serverFileHistory } from "./db/schema";
 import { FILE_LIMITS, cleanPath, editable } from "./files";
 import { eventService } from "./events";
 import { HttpError, isHttpError, requireTeam } from "./guard";
-import { readZipTexts } from "./jar";
+import { readZipFiles, readZipTexts } from "./jar";
 import { LIBRARY_LIMITS, fromSource, modTools, packOf } from "./library";
 import { CF_HOSTS, curseforgeClient } from "./curseforge";
 import { SET_LIMITS, setService } from "./sets";
-import { fileStore } from "./uploads";
+import { fileStore, uploadService } from "./uploads";
 import type { FetchLike } from "./net";
 import { type Deps, remote, serverOf } from "./servers";
 
@@ -48,6 +48,33 @@ export async function downloadPack(fetch: FetchLike, url: string) {
 }
 
 type Entry = { source: "modrinth" | "curseforge"; projectId: string };
+
+// .mrpack の downloads で取ってきてよい先(Modrinth の .mrpack の決まりの 4 つと、GitHub のリリースの転送先)。中身は必ずハッシュで照合する
+const EXTERNAL_HOSTS = ["cdn.modrinth.com", "github.com", "raw.githubusercontent.com", "gitlab.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+const EXTERNAL_MAX_BYTES = 50 * 1024 * 1024;
+
+/** .mrpack の外部 URL のファイルを取ってきて、ハッシュ(sha512 か sha1)が合えば中身を返す。合わない・取れないときは null */
+export async function downloadExternal(fetch: FetchLike, url: string, hashes: { sha1?: string; sha512?: string }) {
+  if (!hashes.sha512 && !hashes.sha1) return null;
+  try {
+    for (let hop = 0; hop < 4; hop++) {
+      const u = new URL(url);
+      if (u.protocol !== "https:" || !EXTERNAL_HOSTS.includes(u.host)) return null;
+      const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60_000) });
+      const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+      if (to) { url = new URL(to, url).toString(); continue; }
+      if (!res.ok || Number(res.headers.get("content-length") ?? 0) > EXTERNAL_MAX_BYTES) return null;
+      const data = new Uint8Array(await res.arrayBuffer());
+      if (data.byteLength > EXTERNAL_MAX_BYTES) return null;
+      const ok = hashes.sha512 ? createHash("sha512").update(data).digest("hex") === hashes.sha512.toLowerCase()
+        : createHash("sha1").update(data).digest("hex") === hashes.sha1!.toLowerCase();
+      return ok ? data : null;
+    }
+  } catch {
+    // 取れないものは見つからないものとして出す
+  }
+  return null;
+}
 
 export function modpackService(deps: Deps) {
   const { db, auth } = deps;
@@ -87,6 +114,19 @@ export function modpackService(deps: Deps) {
   }
   const tools = modTools(deps);
   const { record } = eventService(deps);
+  const uploads = deps.local ? uploadService(deps) : null;
+  // 配布元の分からない jar を、アップロードしたものとしてライブラリに載せる(自分用の版だけ)。同じ中身がもうあれば、そのアイテム
+  const asUpload = async (headers: Headers, teamId: string, filename: string, data: Uint8Array): Promise<string | null> => {
+    if (!uploads) return null;
+    try {
+      return (await uploads.ingest(headers, filename, data)).itemId;
+    } catch {
+      const sha256 = createHash("sha256").update(data).digest("hex");
+      const [hit] = await db.select({ id: libraryItem.id }).from(libraryFile).innerJoin(libraryItem, eq(libraryFile.itemId, libraryItem.id))
+        .where(and(eq(libraryItem.teamId, teamId), eq(libraryFile.sha256, sha256))).limit(1);
+      return hit?.id ?? null;
+    }
+  };
 
   return {
     /** Modパック(.mrpack・CurseForge の zip)を読み、入っている Mod をライブラリに載せて、同じ名前のセットを作る(編集者以上) */
@@ -105,33 +145,58 @@ export function modpackService(deps: Deps) {
       let name = stem;
       const entries: Entry[] = [];
       const missing: string[] = [];
+      const uploaded: string[] = []; // 配布元が分からず、アップロードしたものとして載せたアイテム(自分用の版だけ)
+      const uploadedNames: string[] = [];
       let skipped = 0;
+      let overridesDir = "overrides";
       try {
         if (texts.has("modrinth.index.json")) {
           const idx = JSON.parse(texts.get("modrinth.index.json")!);
           name = `${idx.name || stem} ${idx.versionId || ""}`.trim();
-          const files = ((idx.files ?? []) as { path?: string; hashes?: { sha1?: string }; env?: { server?: string } }[])
+          const files = ((idx.files ?? []) as { path?: string; hashes?: { sha1?: string; sha512?: string }; env?: { server?: string }; downloads?: unknown }[])
             .filter((f) => typeof f.path === "string" && f.path.startsWith("mods/") && !f.path.includes(".."));
           const server = opts.client ? files : files.filter((f) => f.env?.server !== "unsupported");
           skipped = files.length - server.length;
           const found = await fromSource(() => tools.modrinth.byHashes(server.map((f) => String(f.hashes?.sha1 ?? "")).filter(Boolean)));
           for (const f of server) {
             const hit = found.get(String(f.hashes?.sha1 ?? ""));
+            const name = f.path!.slice("mods/".length);
             if (hit) entries.push({ source: "modrinth", projectId: hit.projectId });
-            else missing.push(f.path!.slice("mods/".length));
+            else {
+              // Modrinth に無いものは、downloads の URL(許した先だけ)から取ってきて、ハッシュが合えばアップロードとして載せる
+              const url = uploads && Array.isArray(f.downloads) ? f.downloads.find((d): d is string => typeof d === "string") : undefined;
+              const got = url ? await downloadExternal(deps.fetch, url, f.hashes ?? {}) : null;
+              const id = got ? await asUpload(headers, teamId, name.split("/").pop()!, got) : null;
+              if (id) { uploaded.push(id); uploadedNames.push(name); } else missing.push(name);
+            }
           }
         } else {
           const m = JSON.parse(texts.get("manifest.json")!);
           if (!Array.isArray(m.files)) throw new SyntaxError("files");
           name = `${m.name || stem} ${m.version || ""}`.trim();
+          overridesDir = String(m.overrides || "overrides").replace(/\/+$/, "");
           for (const f of m.files as { projectID?: unknown }[]) if (Number.isInteger(f.projectID)) entries.push({ source: "curseforge", projectId: String(f.projectID) });
         }
       } catch (e) {
         if (isHttpError(e)) throw e;
         throw new HttpError(400, "Modパックの中身が読めませんでした");
       }
+      // overrides/mods/*.jar(Modパックに直接入っている jar): Modrinth で見つかればそのプロジェクト、見つからなければアップロードとして載せる
+      const dirs = texts.has("modrinth.index.json") ? ["overrides", "server-overrides"] : [overridesDir];
+      const jars = readZipFiles(data, (n) => dirs.some((d) => n.startsWith(`${d}/mods/`)) && /\.jar$/i.test(n) && !n.slice(n.indexOf("/mods/") + 6).includes("/"), EXTERNAL_MAX_BYTES);
+      if (jars?.size) {
+        const bySha = new Map([...jars].map(([n, b]) => [createHash("sha1").update(b).digest("hex"), { n, b }]));
+        const found = await tools.modrinth.byHashes([...bySha.keys()]).catch(() => new Map<string, { projectId: string }>());
+        for (const [sha, { n, b }] of bySha) {
+          const hit = found.get(sha);
+          const short = n.slice(n.indexOf("/mods/") + 6);
+          if (hit) { entries.push({ source: "modrinth", projectId: hit.projectId }); continue; }
+          const id = await asUpload(headers, teamId, short, new Uint8Array(b));
+          if (id) { uploaded.push(id); uploadedNames.push(short); } else missing.push(short);
+        }
+      }
       const uniq = [...new Map(entries.map((e) => [`${e.source}:${e.projectId}`, e])).values()];
-      if (!uniq.length) throw new HttpError(400, "ライブラリに載せられる Mod がありませんでした");
+      if (!uniq.length && !uploaded.length) throw new HttpError(400, "ライブラリに載せられる Mod がありませんでした");
 
       // 名前などをまとめて取る
       const mr = uniq.some((e) => e.source === "modrinth") ? await fromSource(() => tools.modrinth.projects(uniq.filter((e) => e.source === "modrinth").map((e) => e.projectId))) : new Map();
@@ -151,7 +216,7 @@ export function modpackService(deps: Deps) {
       const [{ c }] = await db.select({ c: count() }).from(addonSet).where(eq(addonSet.teamId, teamId));
       if (!opts.noSet && c >= SET_LIMITS.setsPerTeam) throw new HttpError(400, `セットは ${SET_LIMITS.setsPerTeam} 個まで作れます`);
 
-      const itemIds: string[] = [];
+      const itemIds: string[] = [...uploaded];
       for (const e of known) {
         const info = (e.source === "modrinth" ? mr : cf).get(e.projectId)!;
         itemIds.push(await tools.remember(teamId, user.id, e.source, e.projectId, { ...info, title: info.title || e.projectId, projectType: "mod" }));
@@ -163,14 +228,14 @@ export function modpackService(deps: Deps) {
         if (inSet.length) await db.insert(addonSetItem).values(inSet.map((itemId) => ({ setId, itemId })));
       }
       // 取り込んだあとは、ライブラリの同じ名前の項目がそのまま使われる(足しただけ)
-      await record({ teamId, userId: user.id, kind: "sets", action: setId ? "Modパックから作る" : "Modパックからライブラリに載せる", target: name, detail: `${inSet.length} 件${missing.length ? `・見つからないもの ${missing.length} 件` : ""}` });
+      await record({ teamId, userId: user.id, kind: "sets", action: setId ? "Modパックから作る" : "Modパックからライブラリに載せる", target: name, detail: `${inSet.length} 件${uploadedNames.length ? `・アップロードとして載せたもの ${uploadedNames.length} 件` : ""}${missing.length ? `・見つからないもの ${missing.length} 件` : ""}` });
       const overrides = target ? await writeOverrides(target, data, texts.has("modrinth.index.json") ? null : (() => {
         try { return String(JSON.parse(texts.get("manifest.json")!).overrides || "overrides"); } catch { return "overrides"; }
       })(), user.id) : null;
       if (overrides && target) {
         await record({ teamId, userId: user.id, kind: "admin", action: "Modパックの設定ファイルを書き込む", target: target.row.name, detail: `${name}・${overrides.written} 個` });
       }
-      return { name, setId, added: inSet.length, missing, skipped, overrides };
+      return { name, setId, added: inSet.length, missing, uploaded: uploadedNames, skipped, overrides };
     },
 
     /**

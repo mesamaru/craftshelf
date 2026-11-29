@@ -33,6 +33,9 @@ export function readZipTexts(buf: Uint8Array | ZipSource, names: string[] | ((na
   return raw && new Map([...raw].map(([k, v]) => [k, v.toString("utf8")]));
 }
 
+/** zip の中の、want に合う名前のファイルの中身(1 つが max バイトまで)。読めなければ null */
+export const readZipFiles = (buf: Uint8Array | ZipSource, want: (name: string) => boolean, max: number) => readEntries(buf, want, max);
+
 // 目次から、want に合う名前のファイルを取り出す(1 つが max バイトまで。大きすぎるもの・壊れたものは読まない)
 function readEntries(buf: Uint8Array | ZipSource, want: (name: string) => boolean, max: number): Map<string, Buffer> | null {
   let src: ZipSource;

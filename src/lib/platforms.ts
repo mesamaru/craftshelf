@@ -20,6 +20,8 @@ export const isPlatform = (v: unknown): v is Platform => typeof v === "string" &
 // ライブラリのアイテムの種類(03.58.00 から、v02 と同じくデータパック・リソースパック・シェーダー・Modパックも)
 export const ITEM_TYPES = { plugin: "プラグイン", mod: "Mod", datapack: "データパック", resourcepack: "リソースパック", shader: "シェーダー", modpack: "Modパック" } as const;
 export type ItemType = keyof typeof ITEM_TYPES;
+/** シェーダーの動く仕組み(Modrinth の分類。ライブラリに足すときの絞り込み) */
+export const SHADER_LOADERS = { iris: "Iris", optifine: "OptiFine", canvas: "Canvas" } as const;
 export const ITEM_TYPE_IDS = Object.keys(ITEM_TYPES) as ItemType[];
 export const isItemType = (v: unknown): v is ItemType => typeof v === "string" && v in ITEM_TYPES;
 /** サーバーに入れられる種類: サーバーの種類のもの(プラグイン・Mod)と、ワールドのあるサーバー(プロキシ以外)ならデータパック(<level-name>/datapacks/) */

@@ -53,8 +53,8 @@ export const libraryCatalog = createServerFn({ method: "GET" }).handler(async ()
 export const librarySummary = createServerFn({ method: "GET" }).handler(async () => (await svc()).summary(headers()));
 
 export const searchCatalog = createServerFn({ method: "GET" })
-  .validator(z.object({ query: z.string().max(100), type, source, platform: z.string().max(20).optional(), mc: z.string().max(10).optional() }))
-  .handler(async ({ data }) => (await svc()).searchCatalog(headers(), data.query, data.type, data.source, { platform: data.platform, mc: data.mc }));
+  .validator(z.object({ query: z.string().max(100), type, source, platform: z.string().max(20).optional(), mc: z.string().max(10).optional(), loader: z.string().max(20).optional() }))
+  .handler(async ({ data }) => (await svc()).searchCatalog(headers(), data.query, data.type, data.source, { platform: data.platform, mc: data.mc, loader: data.loader }));
 
 export const addLibraryItem = createServerFn({ method: "POST" })
   .validator(z.object({ projectId: z.string().max(20), source, type: type.optional() }))

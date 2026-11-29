@@ -197,6 +197,14 @@ describe("ライブラリ(チームの目録)", () => {
     expect(lastSearch).not.toContain("categories:");
     expect(lastSearch).toContain("versions:1.20.1");
     expect(await code(lib.searchCatalog(viewer, "", "mod", "modrinth", { mc: "abc" }))).toBe(400);
+    // シェーダーは動く仕組み(Iris など)で絞れる。知らないもの・ほかの種類では使わない
+    await lib.searchCatalog(viewer, "", "shader", "modrinth", { loader: "iris", mc: "1.21.4" });
+    expect(lastSearch).toContain("categories:iris");
+    expect(lastSearch).toContain("versions:1.21.4");
+    await lib.searchCatalog(viewer, "", "shader", "modrinth", { loader: "nope" });
+    expect(lastSearch).not.toContain("categories:");
+    await lib.searchCatalog(viewer, "", "resourcepack", "modrinth", { loader: "iris" });
+    expect(lastSearch).not.toContain("categories:");
     expect(await code(lib.addItem(viewer, "AANobbMI"))).toBe(403);
     const rp = await lib.addItem(editor, "RPRPRPRP");
     expect((await lib.catalog(viewer)).items.find((i) => i.id === rp.id)?.projectType).toBe("resourcepack");

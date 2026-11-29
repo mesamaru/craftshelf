@@ -98,8 +98,10 @@ export function modrinthClient(fetch: FetchLike) {
     },
 
     /** 種類だけで探す(ライブラリに足すとき。mcVersion を渡すと、その Minecraft のバージョンで絞る) */
-    async searchType(query: string, type: ProjectType, mcVersion?: string | null): Promise<Hit[]> {
-      return find(query, [[`project_type:${type}`], ...(SERVER_SIDE.has(type) ? [["server_side!=unsupported"]] : []), ...(mcVersion ? [[`versions:${mcVersion}`]] : [])]);
+    // category: 分類で絞る(シェーダーの iris・optifine など)
+    async searchType(query: string, type: ProjectType, mcVersion?: string | null, category?: string): Promise<Hit[]> {
+      return find(query, [[`project_type:${type}`], ...(SERVER_SIDE.has(type) ? [["server_side!=unsupported"]] : []), ...(mcVersion ? [[`versions:${mcVersion}`]] : []),
+        ...(category ? [[`categories:${category}`]] : [])]);
     },
 
     /**

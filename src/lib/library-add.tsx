@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { addLibraryItem, addLibraryItemFromUrl, type libraryCatalog, searchCatalog } from "./library-api";
-import { ITEM_TYPES, ITEM_TYPE_IDS, type ItemType, PLATFORMS, PLATFORM_IDS } from "./platforms";
+import { ITEM_TYPES, ITEM_TYPE_IDS, type ItemType, PLATFORMS, PLATFORM_IDS, SHADER_LOADERS, mcCompare } from "./platforms";
 import { SOURCE_LABEL, type Source, pageUrl, pluginOnly } from "./sources";
 import { AddonIcon } from "./type-icon";
 import { Btn, Chip, ChipBar, Info, Seg, Sheet } from "./ui";
@@ -22,7 +22,8 @@ export function AddSheet({ cat, local, initial = "find", onClose }: { cat: Catal
   return (
     <Sheet title="追加" onClose={onClose}>
       <Seg label="足し方" value={mode} options={modes} onChange={setMode} />
-      {mode === "find" && <AddFromSource sources={(cat?.sources as Source[] | undefined) ?? ["modrinth", "spigot"]} have={new Set(cat?.items.map((i) => `${i.source}:${i.projectId}`))} />}
+      {mode === "find" && <AddFromSource sources={(cat?.sources as Source[] | undefined) ?? ["modrinth", "spigot"]} have={new Set(cat?.items.map((i) => `${i.source}:${i.projectId}`))}
+        versions={[...new Set((cat?.items ?? []).flatMap((i) => i.mc))].sort((a, b) => mcCompare(b, a)).slice(0, 20)} />}
       {mode === "url" && <AddFromUrl />}
       {mode === "upload" && <Upload />}
     </Sheet>
@@ -32,7 +33,8 @@ export function AddSheet({ cat, local, initial = "find", onClose }: { cat: Catal
 // 配布元で探して足す(0.04.47 から): 種類を丸いボタンで選び、その種類を探せる配布元だけを出す。種類・配布元・絞り込みを変えたら探し直す。
 // 開いたときは、いまの種類の人気のものを出す
 const TYPE_ORDER: ItemType[] = ["mod", "plugin", "datapack", "resourcepack", "shader", "modpack"];
-function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string> }) {
+// versions: MC の候補(ライブラリのアイテムの対応 MC の新しいもの)
+function AddFromSource({ sources, have, versions }: { sources: Source[]; have: Set<string>; versions: string[] }) {
   const search = useServerFn(searchCatalog);
   const add = useServerFn(addLibraryItem);
   const [type, setType] = useState<ItemType>("plugin");
@@ -43,7 +45,11 @@ function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string>
   // 絞り込み(動くサーバーの種類・Minecraft のバージョン。v02 と同じ)。サーバーの種類はアドオンの種類が合うものだけ
   const [platform, setPlatform] = useState("");
   const [mc, setMc] = useState("");
+  const [mcUsed, setMcUsed] = useState(""); // 探すのに使う MC(Enter・欄を離れたときに決める)
   const fits = PLATFORM_IDS.filter((p) => PLATFORMS[p].type === type);
+  const [loader, setLoader] = useState(""); // シェーダーの動く仕組み(Modrinth だけ)
+  const shaderLoader = type === "shader" && src === "modrinth" && loader in SHADER_LOADERS ? loader : "";
+  const filtered = (fits.some((p) => p === platform) ? 1 : 0) + (shaderLoader ? 1 : 0) + (mcUsed ? 1 : 0);
   const [hits, setHits] = useState<Awaited<ReturnType<typeof searchCatalog>> | null>(null);
   const [added, setAdded] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState("");
@@ -55,7 +61,7 @@ function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string>
     setBusy("find");
     try {
       const pf = fits.some((p) => p === platform) ? platform : "";
-      const r = await search({ data: { query, type, source: src, ...(pf ? { platform: pf } : {}), ...(mc.trim() && src !== "spigot" ? { mc: mc.trim() } : {}) } });
+      const r = await search({ data: { query, type, source: src, ...(pf ? { platform: pf } : {}), ...(shaderLoader ? { loader: shaderLoader } : {}), ...(mcUsed && src !== "spigot" ? { mc: mcUsed } : {}) } });
       if (n === seq.current) setHits(r);
     } catch (e) {
       if (n === seq.current) { setError(message(e)); setHits(null); }
@@ -63,8 +69,10 @@ function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string>
       if (n === seq.current) setBusy("");
     }
   };
-  // 種類・配布元・サーバーの種類を変えたら(と、開いたとき)探し直す。名前と MC は Enter か「探す」で
-  useEffect(() => { find(); }, [type, src, platform]);
+  // 種類・配布元・絞り込みを変えたら(と、開いたとき)探し直す。名前は Enter か「探す」で、MC は Enter か欄を離れたときに決める
+  useEffect(() => { find(); }, [type, src, platform, shaderLoader, mcUsed]);
+  const clear = () => { setPlatform(""); setLoader(""); setMc(""); setMcUsed(""); };
+  const applyMc = () => (mc.trim() === mcUsed ? find() : setMcUsed(mc.trim()));
   const pick = async (projectId: string) => {
     setBusy(projectId);
     setError("");
@@ -98,8 +106,16 @@ function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string>
               {fits.map((p) => <option key={p} value={p}>{PLATFORMS[p].label}</option>)}
             </select>
           )}
-          <input className="chip version" placeholder="MC(例 1.21.4)" value={mc} maxLength={10} onChange={(e) => setMc(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); find(); } }} aria-label="Minecraft のバージョンで絞る" />
+          {type === "shader" && src === "modrinth" && (
+            <select className="chip" value={shaderLoader} aria-label="シェーダーの対応で絞る" onChange={(e) => setLoader(e.target.value)}>
+              <option value="">対応: すべて</option>
+              {Object.entries(SHADER_LOADERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          )}
+          <input className="chip version" placeholder="MC(例 1.21.4)" value={mc} maxLength={10} list="add-mc-versions" onChange={(e) => setMc(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyMc(); } }} onBlur={() => mc.trim() !== mcUsed && setMcUsed(mc.trim())} aria-label="Minecraft のバージョンで絞る" />
+          <datalist id="add-mc-versions">{versions.map((v) => <option key={v} value={v} />)}</datalist>
+          {filtered > 0 && <button type="button" className="link small" onClick={clear}>{`条件を消す(${filtered})`}</button>}
         </div>
       )}
       {error && <p className="error" role="alert">{error}</p>}

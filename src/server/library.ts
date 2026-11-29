@@ -4,7 +4,7 @@ import { archiverOf } from "./ptero";
 import { createHash, randomUUID } from "node:crypto";
 import { cfFingerprint } from "./fingerprint";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
-import { ITEM_TYPES, PLATFORMS, MC_VERSION, LOADERS, type Platform, isItemType, isPlatform, kindsOf, mcClean, mcCovers, mcRange, supportOf, type Support } from "~/lib/platforms";
+import { ITEM_TYPES, PLATFORMS, MC_VERSION, LOADERS, SHADER_LOADERS, type Platform, isItemType, isPlatform, kindsOf, mcClean, mcCovers, mcRange, supportOf, type Support } from "~/lib/platforms";
 import { installedMod, libraryItem, server, serverHold, serverProfile, user as userTable } from "./db/schema";
 import { HttpError, isHttpError, requireTeam } from "./guard";
 import { byName } from "~/lib/server-list";
@@ -1054,7 +1054,8 @@ export function libraryService(deps: Deps) {
 
     /** 配布元で、種類(プラグイン・Mod・データパック・リソースパック・シェーダー・Modパック)だけで探す(ライブラリに足すとき)。SpigotMC はプラグインだけ */
     // opts: 動くサーバーの種類(platform。種類が合うときだけ)・Minecraft のバージョン(mc)で絞る(v02 のライブラリから探すときの絞り込み)。SpigotMC は絞れない
-    async searchCatalog(headers: Headers, query: string, type: string, source = "modrinth", opts: { platform?: string; mc?: string } = {}) {
+    // opts.loader: シェーダーの動く仕組み(SHADER_LOADERS。Modrinth だけ。0.04.48 から)
+    async searchCatalog(headers: Headers, query: string, type: string, source = "modrinth", opts: { platform?: string; mc?: string; loader?: string } = {}) {
       const { teamId } = await requireTeam(auth, headers);
       if (!isItemType(type)) throw new HttpError(400, "種類を選んでください");
       const mc = opts.mc?.trim() || null;
@@ -1068,7 +1069,8 @@ export function libraryService(deps: Deps) {
         const m = src === "hangar" && hangarPlatform(platform) !== "PAPER" ? null : mc;
         return fromSource(() => (cf ? cf.search(query, platform, m) : src === "hangar" ? hangar.search(query, platform, m) : modrinth.search(query, platform, m)));
       }
-      return fromSource(() => (cf ? cf.searchType(query, type, mc) : src === "spigot" ? spiget.searchAll(query) : src === "hangar" ? hangar.searchAll(query) : modrinth.searchType(query, type, mc)));
+      const loader = type === "shader" && opts.loader && opts.loader in SHADER_LOADERS ? opts.loader : undefined;
+      return fromSource(() => (cf ? cf.searchType(query, type, mc) : src === "spigot" ? spiget.searchAll(query) : src === "hangar" ? hangar.searchAll(query) : modrinth.searchType(query, type, mc, loader)));
     },
 
     /** CurseForge の API キーの設定(自分用の版・管理者以上。キーは最後の 4 文字だけ) */

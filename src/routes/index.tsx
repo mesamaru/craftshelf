@@ -832,8 +832,10 @@ function EditInfo({ item, teamChannel, onDone, onClose }: { item: CatItem; teamC
     }
   };
   const doRelink = async () => {
-    if (!url.trim() || !(await confirmDialog({ message: "配布元を付け替えますか?(サーバーに入っているものは、次の更新で新しいプロジェクトの版に入れ替わります)", ok: "付け替える" }))) return;
-    run(async () => { const r = await relink({ data: { itemId: item.id, url } }); setUrl(""); return `${r.title} に付け替えました`; });
+    if (!url.trim() || !(await confirmDialog(item.source === "upload"
+      ? { message: "配布元を付けますか?(アップロードした版は残ります。サーバーに入っているものは、次の更新で配布元の版に入れ替わります)", ok: "付ける" }
+      : { message: "配布元を付け替えますか?(サーバーに入っているものは、次の更新で新しいプロジェクトの版に入れ替わります)", ok: "付け替える" }))) return;
+    run(async () => { const r = await relink({ data: { itemId: item.id, url } }); setUrl(""); return item.source === "upload" ? `${r.title} を配布元にしました` : `${r.title} に付け替えました`; });
   };
   return (
     <>
@@ -869,12 +871,12 @@ function EditInfo({ item, teamChannel, onDone, onClose }: { item: CatItem; teamC
             onClick={() => run(async () => { await save({ data: { itemId: item.id, projectType: type, loaders: listOf(loaders), mcVersions: listOf(mc), channel, title } }); return "保存しました"; })}>
             {busy ? "保存しています…" : "保存"}
           </Btn><Btn sm onClick={onClose}>閉じる</Btn></span>
-          {item.source !== "upload" && <>
+          {<>
             <label className="edit-field">
-              <span className="muted small">配布元を付け替える(別のプロジェクトのページの URL)</span>
+              <span className="muted small">{item.source === "upload" ? "配布元を付ける(プロジェクトのページの URL)" : "配布元を付け替える(別のプロジェクトのページの URL)"}</span>
               <input type="url" value={url} disabled={busy} placeholder="https://modrinth.com/plugin/…" onChange={(e) => setUrl(e.target.value)} />
             </label>
-            <span><Btn sm disabled={busy || !url.trim()} onClick={doRelink}>付け替える</Btn></span>
+            <span><Btn sm disabled={busy || !url.trim()} onClick={doRelink}>{item.source === "upload" ? "付ける" : "付け替える"}</Btn></span>
           </>}
           {note && <span className="muted" role="status" translate="no">{note}</span>}
           {error && <span className="error" role="alert">{error}</span>}

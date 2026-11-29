@@ -1137,12 +1137,12 @@ export function libraryService(deps: Deps) {
 
     /**
      * 配布元を付け替える(管理者以上): 別のプロジェクト(URL)に結び付け直す。サーバーに入っているものの記録・更新を止めたものも付け替え、
-     * 次の更新で新しいプロジェクトの版に入れ替わる。アップロードしたものは付け替えられない
+     * 次の更新で新しいプロジェクトの版に入れ替わる。アップロードしたものにも、後から配布元を付けられる(0.04.41 から。
+     * アップロードした版のファイルはそのまま残し、サーバーに入っているアップロードの版は、次の更新で配布元の版に入れ替わる)
      */
     async relinkItem(headers: Headers, itemId: string, url: string) {
       const { teamId, user } = await requireTeam(auth, headers, { member: ["update"] });
       const i = await itemOf(teamId, itemId);
-      if (i.source === "upload") throw new HttpError(400, "アップロードしたものは、配布元を付け替えられません");
       const r = await resolveUrl(teamId, url);
       if (r.source === i.source && r.projectId === i.projectId) throw new HttpError(400, "いまと同じプロジェクトです");
       const [dup] = await db.select({ title: libraryItem.title }).from(libraryItem)
@@ -1161,7 +1161,7 @@ export function libraryService(deps: Deps) {
       }
       forgetLatest(teamId, i.source, i.projectId);
       forgetLatest(teamId, r.source, r.projectId);
-      await record({ teamId, userId: user.id, kind: "admin", action: "配布元を付け替える", target: i.title, detail: `${SOURCE_LABEL[r.source]}: ${p.title || r.projectId}` });
+      await record({ teamId, userId: user.id, kind: "admin", action: i.source === "upload" ? "配布元を付ける" : "配布元を付け替える", target: i.title, detail: `${SOURCE_LABEL[r.source]}: ${p.title || r.projectId}` });
       return { title: p.title || r.projectId };
     },
 

@@ -272,6 +272,14 @@ describe("配布元を付け替える", () => {
     expect([now[0].source, now[0].projectId]).toEqual(["modrinth", VAULT]);
     expect((await lib.catalog(owner)).items.find((i) => i.id === o.id)).toMatchObject({ title: "Vault", projectId: VAULT });
   });
+
+  it("アップロードしたものにも、後から配布元を付けられる。サーバーに入っているものの記録も付け替わる", async () => {
+    await t.db.insert(libraryItem).values({ id: "up1", teamId: (await t.db.select().from(libraryItem).limit(1))[0].teamId, source: "upload", projectId: "up-otherperms", title: "OtherPrj.jar", projectType: "plugin" });
+    await t.db.insert(installedMod).values({ id: "im-up", serverId, source: "upload", projectId: "up-otherperms", versionId: "f1", versionNumber: "1.0", title: "OtherPrj.jar", filename: "OtherPrj-up.jar" });
+    expect(await lib.relinkItem(owner, "up1", "https://modrinth.com/plugin/otherperms")).toEqual({ title: "OtherPerms" });
+    const [im] = await t.db.select().from(installedMod).where(eq(installedMod.id, "im-up"));
+    expect([im.source, im.projectId, im.versionId]).toEqual(["modrinth", OTHER, "f1"]); // 版は次の更新で入れ替わる
+  });
 });
 
 describe("対応 MC", () => {

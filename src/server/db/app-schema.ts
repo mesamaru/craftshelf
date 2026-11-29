@@ -630,3 +630,12 @@ export const memberPerm = pgTable("member_perm", {
   deny: text("deny").notNull().default("[]"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+// 0.04.45 から。名前(メールアドレス・ユーザー名)ごとのログインの失敗(IP ごとの制限とは別。src/server/auth.ts の LOGIN_FAILS)。
+// key = "email:<小文字>" / "username:<小文字>"。first_at から 15 分のあいだの失敗の数と、待たせる時刻
+export const loginFailure = pgTable("login_failure", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  firstAt: timestamp("first_at").defaultNow().notNull(),
+  lockedUntil: timestamp("locked_until"),
+});

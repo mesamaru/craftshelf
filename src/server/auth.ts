@@ -26,6 +26,11 @@ export const APP_NAME = "CraftShelf";
 export const ACCOUNT_KIND = "account";
 const SIGN_IN = new Set(["/sign-in/email", "/sign-in/username", "/passkey/verify-authentication", "/two-factor/verify-totp", "/two-factor/verify-backup-code", "/two-factor/verify-otp"]);
 
+// 名前ごとのログインの失敗(0.04.45 から): window のあいだに max 回失敗したら、その名前のパスワードでのログインを待たせる
+// (1 分から倍々、longest まで)。締め出しではなく待たせるだけで、パスキー・パスワードの再設定は止めない。成功したら数を消す
+export const LOGIN_FAILS = { max: 10, windowMs: 15 * 60_000, firstMs: 60_000, longestMs: 15 * 60_000 };
+const LOCKED = "LOGIN_LOCKED";
+
 // サービス版で無料で使える範囲。自分用の版はチームを 1 つだけ使う
 export const LIMITS = { teamsPerUser: 5, membersPerTeam: 20 };
 
@@ -51,6 +56,21 @@ export function createAuth(db: Db, opts: Options) {
     return m?.id ?? null;
   };
   // 操作の記録に残す(記録できなくても、ログインなどは止めない)
+  const failKey = (path: string, body: unknown) => {
+    const b = (body ?? {}) as { username?: unknown; email?: unknown };
+    return path === "/sign-in/username" ? `username:${String(b.username ?? "").toLowerCase().slice(0, 100)}` : `email:${String(b.email ?? "").toLowerCase().slice(0, 200)}`;
+  };
+  // 失敗を 1 つ数える。window を過ぎていたら数え直す。max 回目から待たせる(1 分から倍々)
+  async function countFailure(key: string) {
+    const now = new Date();
+    const [old] = await db.select().from(schema.loginFailure).where(eq(schema.loginFailure.key, key)).limit(1);
+    const fresh = !old || now.getTime() - old.firstAt.getTime() > LOGIN_FAILS.windowMs;
+    const n = fresh ? 1 : old.count + 1;
+    const wait = n >= LOGIN_FAILS.max ? Math.min(LOGIN_FAILS.longestMs, LOGIN_FAILS.firstMs * 2 ** (n - LOGIN_FAILS.max)) : 0;
+    const row = { count: n, firstAt: fresh ? now : old.firstAt, lockedUntil: wait ? new Date(now.getTime() + wait) : null };
+    await db.insert(schema.loginFailure).values({ key, ...row }).onConflictDoUpdate({ target: schema.loginFailure.key, set: row });
+  }
+
   const log = async (teamId: string | null, userId: string | null, action: string, target = "", detail = "") => {
     if (!teamId) return;
     try {
@@ -96,6 +116,11 @@ export function createAuth(db: Db, opts: Options) {
         }
         if (ctx.path !== "/sign-in/username" && ctx.path !== "/sign-in/email") return;
         const body = (ctx.body ?? {}) as { username?: string; email?: string; password?: string };
+        const [lock] = await db.select().from(schema.loginFailure).where(eq(schema.loginFailure.key, failKey(ctx.path, body))).limit(1);
+        if (lock?.lockedUntil && lock.lockedUntil > new Date()) {
+          const min = Math.ceil((lock.lockedUntil.getTime() - Date.now()) / 60_000);
+          throw new APIError("TOO_MANY_REQUESTS", { message: `ログインの失敗が続いたので、${min} 分待ってからもう一度お試しください(パスキーやパスワードの再設定は使えます)`, code: LOCKED });
+        }
         const where = ctx.path === "/sign-in/username"
           ? eq(schema.user.username, String(body.username ?? "").toLowerCase())
           : eq(schema.user.email, String(body.email ?? "").toLowerCase());
@@ -125,8 +150,11 @@ export function createAuth(db: Db, opts: Options) {
         const from = ip ? `IP ${ip}` : "";
         if (SIGN_IN.has(ctx.path)) {
           const s = ctx.context.newSession;
+          const pw = ctx.path === "/sign-in/email" || ctx.path === "/sign-in/username";
+          if (s && pw) await db.delete(schema.loginFailure).where(eq(schema.loginFailure.key, failKey(ctx.path, ctx.body)));
           if (s) return log(s.session.activeOrganizationId ?? (await firstTeam(s.user.id)), s.user.id, "ログイン", "", from);
-          if (!failed || (ctx.path !== "/sign-in/email" && ctx.path !== "/sign-in/username")) return;
+          if (!failed || !pw) return;
+          if ((ctx.context.returned as { body?: { code?: string } }).body?.code !== LOCKED) await countFailure(failKey(ctx.path, ctx.body));
           const body = (ctx.body ?? {}) as { username?: unknown; email?: unknown };
           const name = String((ctx.path === "/sign-in/username" ? body.username : body.email) ?? "").toLowerCase().slice(0, 100);
           const [u] = name ? await db.select({ id: schema.user.id }).from(schema.user)

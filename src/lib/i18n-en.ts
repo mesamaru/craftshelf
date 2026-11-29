@@ -2253,6 +2253,7 @@ type To = string | ((...m: string[]) => string);
 export const EN_RULES: [RegExp, To][] = [
   [/^この変更から新しいほうの (\d+) 件を、新しい順に元に戻しますか[?？]\(戻せないものがあれば、そこで止めます\)$/, "Undo the $1 newest changes up to this one, newest first? (Stops at the first one that can't be undone)"],
   [/^(\d+) 件を戻し、(.+?) で止めました: (.+)$/, "Undid $1, stopped at $2: $3"],
+  [/^ログインの失敗が続いたので、(\d+) 分待ってからもう一度お試しください\(パスキーやパスワードの再設定は使えます\)$/, "Too many failed sign-ins. Wait $1 min and try again (passkeys and password reset still work)"],
   [/^(\d+) 台$/, "$1 servers"],
   [/^一番上に (\d+) 個$/, "$1 at the top"],
   [/^(\d+) 回(残り (\d+) 回)$/, "$1 (remaining $2)"],

@@ -47,3 +47,26 @@ describe("ログイン・アカウントの操作の記録", () => {
     expect(rows[0]).toMatchObject({ userId: null, target: "nobody@example.com" });
   });
 });
+
+describe("名前ごとのログインの失敗", () => {
+  it("同じ名前で続けて失敗すると、IP を変えても待たせる。待つあいだは正しいパスワードでも断る。成功すると数を消す", async () => {
+    const { LOGIN_FAILS } = await import("~/server/auth");
+    const { loginFailure } = await import("~/server/db/schema");
+    const t = await setup();
+    const pw = "correct horse battery";
+    await t.call("/sign-up/email", { name: "ロック", email: "lock@example.com", password: pw }, "", "198.51.100.1");
+    const fail = (i: number) => t.call("/sign-in/email", { email: "Lock@example.com", password: "wrong password!!" }, "", `198.51.${i}.9`);
+    for (let i = 0; i < LOGIN_FAILS.max - 1; i++) expect((await fail(i)).status).toBe(401);
+    expect((await t.call("/sign-in/email", { email: "lock@example.com", password: pw }, "", "198.51.200.1")).status).toBe(200); // まだ待たせない。成功で消す
+    expect(await t.db.select().from(loginFailure)).toHaveLength(0);
+    for (let i = 0; i < LOGIN_FAILS.max; i++) await fail(i);
+    const locked = await t.call("/sign-in/email", { email: "lock@example.com", password: pw }, "", "198.51.201.1");
+    expect(locked.status).toBe(429);
+    expect((await locked.json()).message).toMatch(/1 分待って/);
+    // 待つ時刻を過ぎれば、正しいパスワードで入れる
+    await t.db.update(loginFailure).set({ lockedUntil: new Date(Date.now() - 1000) });
+    expect((await t.call("/sign-in/email", { email: "lock@example.com", password: pw }, "", "198.51.202.1")).status).toBe(200);
+    // ほかの名前は待たせない
+    expect((await t.call("/sign-in/email", { email: "other@example.com", password: "wrong password!!" }, "", "198.51.203.1")).status).toBe(401);
+  });
+});

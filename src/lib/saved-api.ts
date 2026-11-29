@@ -39,6 +39,10 @@ export const scanStorage = createServerFn({ method: "POST" })
   .validator(z.object({ id: sid.nullable() }))
   .handler(async ({ data }) => (await svc()).scan(headers(), data.id));
 
+export const rescanStorage = createServerFn({ method: "POST" })
+  .validator(z.object({ id: sid.nullable() }))
+  .handler(async ({ data }) => (await svc()).rescan(headers(), data.id));
+
 export const cleanupFind = createServerFn({ method: "GET" })
   .validator(z.object({ cond: z.enum(["old", "dup", "stale", "unused"]), n: z.number().int().min(1).max(120) }))
   .handler(async ({ data }) => (await svc()).cleanup(headers(), data.cond, data.n));

@@ -5,7 +5,7 @@ import { Btn, Icon, Info, fmtSize } from "~/lib/ui";
 import { jobsChanged } from "~/lib/jobs-ui";
 import { SettingsFrame } from "~/lib/settings-frame";
 import { activateStorageTarget, addStorageTarget, editStorageTarget, moveStorageFiles, removeStorageTarget, storageTargetConfig, storageTargets } from "~/lib/uploads-api";
-import { savedOptions, scanStorage, setSavedOptions, storageContents, storageStatus, zipPlan } from "~/lib/saved-api";
+import { savedOptions, rescanStorage, scanStorage, setSavedOptions, storageContents, storageStatus, zipPlan } from "~/lib/saved-api";
 import { downloadZip } from "~/lib/zip-download";
 import { settingsTitle } from "~/lib/titles";
 import { confirmDialog } from "~/lib/dialog-queue";
@@ -184,6 +184,7 @@ function TargetDetail({ target, others, onChanged, onRemoved }: { target: Target
   const status = useServerFn(storageStatus);
   const contents = useServerFn(storageContents);
   const scan = useServerFn(scanStorage);
+  const rescan = useServerFn(rescanStorage);
   const activate = useServerFn(activateStorageTarget);
   const remove = useServerFn(removeStorageTarget);
   const move = useServerFn(moveStorageFiles);
@@ -303,6 +304,12 @@ function TargetDetail({ target, others, onChanged, onRemoved }: { target: Target
           return `${r.checked} 個を調べ、${r.added.length} 個を取り込みました${r.failed.length ? `。取り込めなかったもの: ${r.failed.map((f) => `${f.name}(${f.message})`).join("、")}` : ""}`;
         })}>{busy === "scan" ? "取り込んでいます…" : "inbox/ から取り込む"}</Btn>
         <Info>保存先の inbox/ に .jar・.zip・.mrpack を置いて押すと、中身から配布元を探して(Modrinth・CurseForge)ライブラリに載せます。見つからないものは、アップロードしたものとして載せます。取り込んだものは inbox/ から消します。</Info>
+        <Btn sm disabled={!!busy} onClick={() => run("rescan", async () => {
+          const r = await rescan({ data: { id } });
+          reload();
+          return `${r.checked} 個を読み直し、${r.changed} 個の情報を直しました${r.failed.length ? `。読めなかったもの: ${r.failed.map((f) => `${f.name}(${f.message})`).join("、")}` : ""}`;
+        })}>{busy === "rescan" ? "読み直しています…" : "アップロードした版を読み直す"}</Btn>
+        <Info>この保存先にあるアップロードした版の中身(plugin.yml・fabric.mod.json など)を読み直して、対応サーバー・対応 MC を今の読み方で直します。前提は、入れるときに毎回中身から読みます。</Info>
       </span>
     </div>
   );

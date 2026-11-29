@@ -273,6 +273,18 @@ describe("保存先の状況・中身・取り込み", () => {
     const mine = (await t.db.select({ o: libraryFile.origin }).from(libraryFile).innerJoin(libraryItem, eq(libraryFile.itemId, libraryItem.id)).where(eq(libraryItem.title, "MinePlugin")));
     expect(mine.map((f) => f.o)).toEqual(["upload"]); // 配布元の見つからなかった inbox のものはアップロード扱い
   });
+
+  it("アップロードした版を読み直す: 動く作り・対応 MC・空の版の番号を作り直す。配布元から保存した版は読まない", async () => {
+    const [m] = await t.db.select({ f: libraryFile }).from(libraryFile).innerJoin(libraryItem, eq(libraryFile.itemId, libraryItem.id)).where(eq(libraryItem.title, "MinePlugin"));
+    await t.db.update(libraryFile).set({ loaders: "[]", version: "" }).where(eq(libraryFile.id, m.f.id));
+    expect(await code(saved.rescan(editor, null))).toBe(403);
+    const r = await saved.rescan(owner, null);
+    expect(r).toMatchObject({ changed: 1, failed: [] });
+    const [after] = await t.db.select().from(libraryFile).where(eq(libraryFile.id, m.f.id));
+    expect(JSON.parse(after.loaders)).toContain("paper");
+    expect(after.version).toBe("0.1");
+    expect((await saved.rescan(owner, null)).changed).toBe(0); // 変わらなければ直さない
+  });
 });
 
 describe("アドオンの整理", () => {

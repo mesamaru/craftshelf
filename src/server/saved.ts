@@ -357,6 +357,49 @@ export function savedService(deps: Deps) {
     },
 
     /**
+     * 依存の読み直し(v02 の rescan。0.04.42 から。保存先を扱える人): この保存先にある、アップロードした版(配布元から保存したものは除く)を
+     * 読み直して、動く作り・対応 MC(と、空なら版の番号)を今の読み方で作り直す。前提は使うたびに jar から読むので、ここでは残さない。
+     * shortcut: 1 回に SAVED_LIMITS.scanFiles 個まで(多いときは何度か押す)。数千個を扱うなら処理の順番待ち(jobs)に移す
+     */
+    async rescan(headers: Headers, targetId: string | null) {
+      const { teamId, user } = await requireTeam(auth, headers, { storage: ["manage"] });
+      needLocal();
+      const { name, store } = await targetOf(teamId, targetId);
+      const rows = (await db.select({ f: libraryFile }).from(libraryFile).innerJoin(libraryItem, eq(libraryFile.itemId, libraryItem.id))
+        .where(and(eq(libraryItem.teamId, teamId), targetId ? eq(libraryFile.targetId, targetId) : isNull(libraryFile.targetId), ne(libraryFile.origin, "upstream"), eq(libraryFile.upstreamVersionId, "")))
+        .orderBy(asc(libraryFile.createdAt)).limit(SAVED_LIMITS.scanFiles)).map((r) => r.f);
+      const dir = join(deps.local!.dataDir, "v03", "tmp");
+      mkdirSync(dir, { recursive: true });
+      let changed = 0;
+      const failed: { name: string; message: string }[] = [];
+      for (const f of rows) {
+        const tmp = join(dir, `rescan-${randomUUID()}.part`);
+        try {
+          await fromStorage(async () => pipeline(await store.read(f.storageKey), createWriteStream(tmp)));
+          const src = fileSource(tmp);
+          let info;
+          try {
+            info = /.jar$/i.test(f.filename) ? analyzeJar(src, f.filename) : analyzePack(src, f.filename);
+          } finally {
+            src.close();
+          }
+          const next = { loaders: JSON.stringify(info.loaders), mcVersions: JSON.stringify(info.mcVersions), version: f.version || info.version };
+          if (next.loaders !== f.loaders || next.mcVersions !== f.mcVersions || next.version !== f.version) {
+            await db.update(libraryFile).set(next).where(eq(libraryFile.id, f.id));
+            changed++;
+          }
+        } catch (err) {
+          failed.push({ name: f.filename, message: err instanceof Error ? err.message : "読めませんでした" });
+        } finally {
+          rmSync(tmp, { force: true });
+        }
+      }
+      await record({ teamId, userId: user.id, kind: "changes", action: "アップロードした版を読み直す", target: name,
+        detail: `${rows.length} 個を読み、${changed} 個を直しました${failed.length ? `・${failed.length} 個は読めませんでした` : ""}` });
+      return { checked: rows.length, changed, failed };
+    },
+
+    /**
      * アドオンの整理(v02 の「アドオンの整理」。編集者以上): 条件に当てはまるものを抜き出す(消すのは cleanupRemove)。
      * old = 新しい方から n 個より古い版・dup = 同じ版の重複・stale = n か月以上更新の無いもの・unused = どのサーバーにも入っていないもの。
      * サーバーに入っている版・セットで固定した版は、版としては出さない

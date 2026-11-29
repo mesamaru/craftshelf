@@ -1505,6 +1505,8 @@ export const EN: Record<string, string> = {
   "停止中": "Stopped",
   "元に戻す": "Undo",
   "ここまで戻す": "Undo back to here",
+  "送り先": "Destination",
+  "Discord につながりません(Webhook が消されたかもしれません)": "Can't reach Discord (the webhook may have been deleted)",
   "この変更と、それより新しい変更を、新しい順に元に戻す": "Undo this change and every newer change, newest first",
   "先に Discord の Webhook の URL を設定してください": "Set the Discord webhook URL first",
   "先にサーバーの種類を選んでください": "Choose the server type first",
@@ -2253,6 +2255,7 @@ type To = string | ((...m: string[]) => string);
 export const EN_RULES: [RegExp, To][] = [
   [/^この変更から新しいほうの (\d+) 件を、新しい順に元に戻しますか[?？]\(戻せないものがあれば、そこで止めます\)$/, "Undo the $1 newest changes up to this one, newest first? (Stops at the first one that can't be undone)"],
   [/^(\d+) 件を戻し、(.+?) で止めました: (.+)$/, "Undid $1, stopped at $2: $3"],
+  [/^(.+?)\(チャンネル (\d+)\)$/, "$1 (channel $2)"],
   [/^ログインの失敗が続いたので、(\d+) 分待ってからもう一度お試しください\(パスキーやパスワードの再設定は使えます\)$/, "Too many failed sign-ins. Wait $1 min and try again (passkeys and password reset still work)"],
   [/^(\d+) 台$/, "$1 servers"],
   [/^一番上に (\d+) 個$/, "$1 at the top"],

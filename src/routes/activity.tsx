@@ -73,6 +73,13 @@ function Notify() {
       <form className="group form" onSubmit={(e) => (e.preventDefault(), run("save", () => save({ data: { url, kinds: [...picked] } }), "保存しました"))}>
         <input className="row" type="password" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)}
           placeholder={s.configured ? `Webhook の URL(設定済み ${s.hint}。変えるときだけ入力)` : "Webhook の URL(https://discord.com/api/webhooks/…)"} />
+        {s.configured && (
+          <div className="row">
+            <span>送り先</span>
+            {s.webhook ? <span className="trail" translate="no">{`${s.webhook.name || "Webhook"}(チャンネル ${s.webhook.channelId})`}</span>
+              : <span className="trail error">Discord につながりません(Webhook が消されたかもしれません)</span>}
+          </div>
+        )}
         {Object.entries(s.kinds).map(([k, label]) => (
           <label className="row" key={k}>
             <span>{label}</span>

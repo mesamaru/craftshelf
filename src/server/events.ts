@@ -51,6 +51,18 @@ export function eventService(deps: Deps) {
     if (!res.ok) throw new HttpError(502, `Discord に送れませんでした(HTTP ${res.status})`);
   }
 
+  // Webhook の名前と送り先のチャンネルの ID(0.04.46 から。Discord が Webhook の URL への GET で返す。チャンネルの名前は返さない)。つながらなければ null
+  async function webhookInfo(url: string): Promise<{ name: string; channelId: string } | null> {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+      if (!res.ok) return null;
+      const j = (await res.json()) as { name?: unknown; channel_id?: unknown };
+      return { name: String(j.name ?? "").slice(0, 80), channelId: String(j.channel_id ?? "").slice(0, 30) };
+    } catch {
+      return null;
+    }
+  }
+
   async function notifyOf(teamId: string) {
     const [n] = await db.select().from(teamNotify).where(eq(teamNotify.teamId, teamId));
     if (!n) return null;
@@ -161,13 +173,14 @@ export function eventService(deps: Deps) {
       }
     },
 
-    /** Discord への通知の設定(URL は最後の 4 文字だけ)。パネルの更新は自分用の版だけ */
+    /** Discord への通知の設定(URL は最後の 4 文字だけ。Webhook の名前とチャンネルの ID も)。パネルの更新は自分用の版だけ */
     async notifySettings(headers: Headers) {
       const { teamId } = await requireTeam(auth, headers, { integrations: ["manage"] });
       const n = await notifyOf(teamId).catch(() => null);
       const kinds: Partial<Record<EventKind, string>> = { ...EVENT_KINDS };
       if (!deps.local) delete kinds.panel;
-      return { kinds, configured: !!n, hint: n?.hint ?? "", selected: n?.kinds ?? [] };
+      const webhook = n ? await webhookInfo(n.url) : null;
+      return { kinds, configured: !!n, hint: n?.hint ?? "", selected: n?.kinds ?? [], webhook };
     },
 
     /** 設定する(url を空にすると、いまの URL のまま種類だけ変える)。url が null なら通知をやめる */

@@ -21,6 +21,7 @@ const fake: FetchLike = async (url, init) => {
   const json = (b: unknown, status = 200) => Response.json(b, { status });
   if (u.host === "discord.com") {
     if (discordDown) return json({}, 500);
+    if (!init?.method || init.method === "GET") return json({ name: "通知くん", channel_id: "987654321098765432" });
     sent.push({ url, body: JSON.parse(String(init?.body)) });
     return new Response(null, { status: 204 });
   }
@@ -80,7 +81,11 @@ describe("Discord への通知", () => {
     await ev.setNotify(owner, { url: HOOK, kinds: ["power", "nope"] });
     const [row] = await t.db.select().from(teamNotify);
     expect(row.webhookSealed).not.toContain("discord");
-    expect(await ev.notifySettings(owner)).toMatchObject({ configured: true, hint: "…6789", selected: ["power"] });
+    expect(await ev.notifySettings(owner)).toMatchObject({ configured: true, hint: "…6789", selected: ["power"], webhook: { name: "通知くん", channelId: "987654321098765432" } });
+    expect(sent).toHaveLength(0); // 名前を読むだけで、送らない
+    discordDown = true;
+    expect((await ev.notifySettings(owner)).webhook).toBeNull(); // つながらなければ null
+    discordDown = false;
   });
 
   it("選んだ種類だけを送り、メンションはさせない", async () => {

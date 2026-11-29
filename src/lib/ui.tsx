@@ -195,7 +195,7 @@ export function Tabs<T extends string>({ value, options, onChange, label }: { va
     const ro = new ResizeObserver(show);
     el?.querySelectorAll("button").forEach((b) => ro.observe(b));
     return () => ro.disconnect();
-  }, [value]);
+  }, [value, options.map(([v]) => v).join()]); // 権限が分かってからタブが増えたとき(コンソール)も寄せ直す
   return (
     <div className="tabs glass" role="tablist" aria-label={label} ref={ref}>
       {options.map(([v, text]) => <button key={v} type="button" role="tab" aria-selected={v === value} onClick={() => onChange(v)}>{text}</button>)}

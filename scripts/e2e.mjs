@@ -690,6 +690,9 @@ await step("起動・停止の設定が無いフォルダのサーバーで「�
   const link = page.locator(".srv-side a.row", { hasText: "E2E" }).first();
   if (!(await link.count())) return console.log("     (フォルダのサーバーは自分用の版だけ)");
   await link.click();
+  // 先頭のサーバー(一覧で先に開く)の「起動」を押さないよう、E2E の画面に替わるのを待つ
+  await page.locator(".srv-hero").getByRole("heading", { name: "E2E" }).waitFor();
+  await page.waitForLoadState("networkidle");
   await page.locator(".srv-qacts").getByRole("button", { name: "起動", exact: true }).click();
   await page.getByRole("button", { name: "起動・停止の設定を開く" }).click();
   await page.waitForURL(/tab=settings/);

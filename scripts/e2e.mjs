@@ -44,6 +44,12 @@ await step("登録するとライブラリが開く", async () => {
   await page.locator(".top").getByRole("button", { name: "＋ アドオン" }).click();
   await page.getByRole("tab", { name: "探す" }).waitFor();
   await page.getByPlaceholder("名前(空なら人気順)").waitFor();
+  // 種類は丸いボタンで選ぶ。プラグインだけの配布元(SpigotMC・Hangar)は、ほかの種類では出さない
+  const addSheet = page.locator(".sheet").last();
+  await addSheet.getByRole("button", { name: "SpigotMC", exact: true }).waitFor();
+  await addSheet.getByRole("button", { name: "シェーダー", exact: true }).click();
+  await addSheet.getByRole("button", { name: "シェーダー", exact: true, pressed: true }).waitFor();
+  if (await addSheet.getByRole("button", { name: "SpigotMC", exact: true }).count()) throw new Error("シェーダーなのに SpigotMC が出ています");
   await page.getByRole("tab", { name: "URL" }).click();
   await page.getByRole("textbox", { name: "配布元のページの URL" }).waitFor();
   await page.screenshot({ path: ".e2e/add.png" });

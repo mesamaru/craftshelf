@@ -1,11 +1,11 @@
 // 「＋ 追加」のシート: 配布元で探す / ページの URL から / ファイルをアップロード(自分用の版だけ)してライブラリに足す
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { addLibraryItem, addLibraryItemFromUrl, type libraryCatalog, searchCatalog } from "./library-api";
 import { ITEM_TYPES, ITEM_TYPE_IDS, type ItemType, PLATFORMS, PLATFORM_IDS } from "./platforms";
 import { SOURCE_LABEL, type Source, pageUrl, pluginOnly } from "./sources";
 import { AddonIcon } from "./type-icon";
-import { Btn, Chip, Info, Seg, Sheet } from "./ui";
+import { Btn, Chip, ChipBar, Info, Seg, Sheet } from "./ui";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "うまくいきませんでした");
 type Catalog = Awaited<ReturnType<typeof libraryCatalog>>;
@@ -29,12 +29,16 @@ export function AddSheet({ cat, local, initial = "find", onClose }: { cat: Catal
   );
 }
 
-// 配布元で探して足す
+// 配布元で探して足す(0.04.47 から): 種類を丸いボタンで選び、その種類を探せる配布元だけを出す。種類・配布元・絞り込みを変えたら探し直す。
+// 開いたときは、いまの種類の人気のものを出す
+const TYPE_ORDER: ItemType[] = ["mod", "plugin", "datapack", "resourcepack", "shader", "modpack"];
 function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string> }) {
   const search = useServerFn(searchCatalog);
   const add = useServerFn(addLibraryItem);
-  const [source, setSource] = useState<Source>("modrinth");
   const [type, setType] = useState<ItemType>("plugin");
+  const usable = sources.filter((s) => type === "plugin" || !pluginOnly(s));
+  const [source, setSource] = useState<Source>("modrinth");
+  const src = usable.includes(source) ? source : usable[0] ?? "modrinth";
   const [query, setQuery] = useState("");
   // 絞り込み(動くサーバーの種類・Minecraft のバージョン。v02 と同じ)。サーバーの種類はアドオンの種類が合うものだけ
   const [platform, setPlatform] = useState("");
@@ -44,24 +48,29 @@ function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string>
   const [added, setAdded] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const find = async (t = type, src = source) => {
+  const seq = useRef(0); // 前の検索の答えが、あとから来て上書きしないように
+  const find = async () => {
+    const n = ++seq.current;
     setError("");
     setBusy("find");
     try {
-      const pf = platform && PLATFORMS[platform as keyof typeof PLATFORMS]?.type === t ? platform : "";
-      setHits(await search({ data: { query, type: t, source: src, ...(pf ? { platform: pf } : {}), ...(mc.trim() && src !== "spigot" ? { mc: mc.trim() } : {}) } }));
+      const pf = fits.some((p) => p === platform) ? platform : "";
+      const r = await search({ data: { query, type, source: src, ...(pf ? { platform: pf } : {}), ...(mc.trim() && src !== "spigot" ? { mc: mc.trim() } : {}) } });
+      if (n === seq.current) setHits(r);
     } catch (e) {
-      setError(message(e));
+      if (n === seq.current) { setError(message(e)); setHits(null); }
     } finally {
-      setBusy("");
+      if (n === seq.current) setBusy("");
     }
   };
+  // 種類・配布元・サーバーの種類を変えたら(と、開いたとき)探し直す。名前と MC は Enter か「探す」で
+  useEffect(() => { find(); }, [type, src, platform]);
   const pick = async (projectId: string) => {
     setBusy(projectId);
     setError("");
     try {
-      await add({ data: { projectId, source, type } });
-      setAdded((x) => new Set(x).add(`${source}:${projectId}`));
+      await add({ data: { projectId, source: src, type } });
+      setAdded((x) => new Set(x).add(`${src}:${projectId}`));
       libraryChanged();
     } catch (e) {
       setError(message(e));
@@ -69,20 +78,19 @@ function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string>
       setBusy("");
     }
   };
-  const pickSource = (src: Source) => { const t = pluginOnly(src) ? "plugin" : type; setSource(src); setType(t); if (hits) find(t, src); };
   return (
     <>
-      <form onSubmit={(e) => { e.preventDefault(); find(); }}>
-        <input className="input" type="search" placeholder="名前(空なら人気順)" aria-label="名前で探す" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <form className="chips" onSubmit={(e) => { e.preventDefault(); find(); }}>
+        <input className="input grow" type="search" placeholder="名前(空なら人気順)" aria-label="名前で探す" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Btn kind="pri" sm type="submit" disabled={busy === "find"}>{busy === "find" ? "探しています…" : "探す"}</Btn>
       </form>
-      <div className="chips">
-        {sources.map((x) => <Chip key={x} on={x === source} onClick={() => pickSource(x)}>{SOURCE_LABEL[x]}</Chip>)}
-        <select className="chip" value={type} aria-label="種類" disabled={pluginOnly(source)} onChange={(e) => { const t = e.target.value as ItemType; setType(t); if (hits) find(t); }}>
-          {ITEM_TYPE_IDS.map((t) => <option key={t} value={t}>{ITEM_TYPES[t]}</option>)}
-        </select>
-        <Btn kind="pri" sm disabled={busy === "find"} onClick={() => find()}>{busy === "find" ? "探しています…" : "探す"}</Btn>
-      </div>
-      {source !== "spigot" && (
+      <ChipBar label="種類">
+        {TYPE_ORDER.map((x) => <Chip key={x} on={x === type} onClick={() => setType(x)}>{ITEM_TYPES[x]}</Chip>)}
+      </ChipBar>
+      <ChipBar label="配布元">
+        {usable.map((x) => <Chip key={x} on={x === src} onClick={() => setSource(x)}>{SOURCE_LABEL[x]}</Chip>)}
+      </ChipBar>
+      {src !== "spigot" && (
         <div className="chips">
           {fits.length > 0 && (
             <select className="chip" value={fits.some((p) => p === platform) ? platform : ""} aria-label="動くサーバーの種類で絞る" onChange={(e) => setPlatform(e.target.value)}>
@@ -90,21 +98,23 @@ function AddFromSource({ sources, have }: { sources: Source[]; have: Set<string>
               {fits.map((p) => <option key={p} value={p}>{PLATFORMS[p].label}</option>)}
             </select>
           )}
-          <input className="chip version" placeholder="MC(例 1.21.4)" value={mc} maxLength={10} onChange={(e) => setMc(e.target.value)} aria-label="Minecraft のバージョンで絞る" />
+          <input className="chip version" placeholder="MC(例 1.21.4)" value={mc} maxLength={10} onChange={(e) => setMc(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); find(); } }} aria-label="Minecraft のバージョンで絞る" />
         </div>
       )}
       {error && <p className="error" role="alert">{error}</p>}
       {hits && (
-        <section className="group">
-          {hits.length === 0 && <p className="row muted">見つかりませんでした。</p>}
+        <section className="group" aria-busy={busy === "find"}>
+          {hits.length === 0 && <p className="row muted">見つかりませんでした。名前や絞り込みを変えてみてください。</p>}
           {hits.map((h) => {
-            const key = `${source}:${h.projectId}`;
+            const key = `${src}:${h.projectId}`;
             return (
               <div className="row" key={h.projectId}>
                 <AddonIcon type={type} url={h.iconUrl} />
                 <span className="mid">
-                  <a className="ttl name" href={pageUrl(source, h.projectId, h.slug)} target="_blank" rel="noreferrer noopener" translate="no">{h.title}</a>
+                  <a className="ttl name" href={pageUrl(src, h.projectId, h.slug)} target="_blank" rel="noreferrer noopener" translate="no">{h.title}</a>
                   <span className="sub" translate="no">{h.summary}</span>
+                  <span className="sub">{[h.author && `作: ${h.author}`, h.downloads > 0 && `ダウンロード ${h.downloads.toLocaleString()}`].filter(Boolean).join(" · ")}</span>
                 </span>
                 {have.has(key) || added.has(key) ? <span className="trail muted small">登録済み</span>
                   : <Btn kind="tint" sm disabled={!!busy} onClick={() => pick(h.projectId)}>{busy === h.projectId ? "足しています…" : "足す"}</Btn>}

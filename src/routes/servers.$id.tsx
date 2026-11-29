@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Link, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { LIBRARY_CHANGED } from "~/lib/library-add";
 import { useServerFn } from "@tanstack/react-start";
-import { identifyMods, libraryCatalog, serverChanges, undoChange, installMod, installedMods, modUpdates, removeMod, rollbackMod, searchMods, serverDetail, serverMissingDeps, setModEnabled, setModHold, setProfile } from "~/lib/library-api";
+import { identifyMods, libraryCatalog, serverChanges, undoChange, undoChangesSince, installMod, installedMods, modUpdates, removeMod, rollbackMod, searchMods, serverDetail, serverMissingDeps, setModEnabled, setModHold, setProfile } from "~/lib/library-api";
 import { importServerFile } from "~/lib/uploads-api";
 import { ApplyResults } from "~/lib/apply-results";
 import { ITEM_TYPES, MC_VERSION, PLATFORMS, STATE_LABELS, kindLabel, kindsOf, supportOf } from "~/lib/platforms";
@@ -766,6 +766,7 @@ function SetBinding({ id, edit, onSynced }: { id: string; edit: boolean; onSynce
 function Changes({ id, edit, items, onChange, limit, onMore }: { id: string; edit: boolean; items: Installed[] | null; onChange: () => void; limit?: number; onMore?: () => void }) {
   const load = useServerFn(serverChanges);
   const undo = useServerFn(undoChange);
+  const undoSince = useServerFn(undoChangesSince);
   const undoZip = useServerFn(undoExtract);
   const access = useServerFn(filesAccess);
   const [fileEdit, setFileEdit] = useState(false); // 圧縮ファイルの展開を元に戻すのは、ファイルを書く権限(設定ファイルの編集と同じ)
@@ -779,11 +780,13 @@ function Changes({ id, edit, items, onChange, limit, onMore }: { id: string; edi
   useEffect(() => { shared(`changes:${id}`, () => load({ data: { id } }), 3000).then(setList, (e) => setError(message(e))); }, [id, items]);
   const cut = limit ?? 10;
   const shown = list ? (open ? list : list.slice(0, cut)) : [];
+  // まとめて巻き戻す: その行より新しい、元に戻せる変更の数(自分を含む。2 件以上のときだけ「ここまで戻す」を出す)
+  const newer = (i: number) => (list ?? []).slice(0, i + 1).filter((c) => c.undoable).length;
   return (
     <section className="group">
       {!list && !error && <div className="row muted">読み込んでいます…</div>}
       {list?.length === 0 && <div className="row muted">まだありません。</div>}
-      {shown.map((c) => (
+      {shown.map((c, i) => (
         <div className={`row${c.undone ? " faded" : ""}`} key={c.id}>
           {c.type === "extract" ? <span className="ic" aria-hidden="true">📦</span> : <AddonIcon type={c.type} url={c.iconUrl} />}
           <span className="mid">
@@ -822,6 +825,23 @@ function Changes({ id, edit, items, onChange, limit, onMore }: { id: string; edi
                 setBusy("");
               }
             }}>{busy === c.id ? "戻しています…" : "元に戻す"}</Btn>
+          )}
+          {edit && c.undoable && newer(i) > 1 && (
+            <Btn sm disabled={!!busy} title="この変更と、それより新しい変更を、新しい順に元に戻す" onClick={async () => {
+              if (!(await confirmDialog({ message: `この変更から新しいほうの ${newer(i)} 件を、新しい順に元に戻しますか?(戻せないものがあれば、そこで止めます)`, ok: "ここまで戻す", danger: true }))) return;
+              setBusy(`since:${c.id}`);
+              setError("");
+              try {
+                const r = await undoSince({ data: { id, changeId: c.id } });
+                if (r.undone) setUndone(true);
+                if (r.stopped) setError(`${r.undone} 件を戻し、${r.stopped.title} で止めました: ${r.stopped.message}`);
+                onChange();
+              } catch (e) {
+                setError(message(e));
+              } finally {
+                setBusy("");
+              }
+            }}>{busy === `since:${c.id}` ? "戻しています…" : "ここまで戻す"}</Btn>
           )}
         </div>
       ))}

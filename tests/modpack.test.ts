@@ -114,7 +114,7 @@ describe("Modpack の未登録の jar と外部 URL(自分用の版)", () => {
       if (u.host === "api.modrinth.com") return fake(url, init);
       hosts.push(u.host);
       if (u.host === "github.com") return new Response(null, { status: 302, headers: { location: "https://objects.githubusercontent.com/ext.jar" } });
-      if (u.host === "objects.githubusercontent.com") return new Response(ext);
+      if (u.host === "objects.githubusercontent.com") return new Response(Buffer.from(ext));
       throw new Error("想定外の接続先: " + url);
     };
     const t2 = await setup({ mode: "self" });

@@ -1664,6 +1664,30 @@ export function libraryService(deps: Deps) {
       await record({ teamId, userId: user.id, kind: "changes", action: "変更を元に戻す", target: row.name, detail: `${c.action}: ${c.title}` });
     },
 
+    /**
+     * まとめて巻き戻す(0.04.44 から。編集者以上): changeId の変更と、それより新しい変更(元に戻していないもの・展開は除く)を、新しい順に 1 件ずつ元に戻す。
+     * 戻せないものがあれば、そこで止めて(それより古いものは戻さない)、戻した数と止まったものを返す。設定ファイル・本体・ワールドは対象にしない
+     */
+    async undoSince(headers: Headers, id: string, changeId: string) {
+      const who = await requireTeam(auth, headers, { library: ["edit"] });
+      const { row } = await serverOf(deps, who, id);
+      const [c] = await db.select().from(serverChange).where(and(eq(serverChange.id, changeId), eq(serverChange.serverId, row.id)));
+      if (!c) throw new HttpError(404, "履歴が見つかりません");
+      const list = (await db.select().from(serverChange)
+        .where(and(eq(serverChange.serverId, row.id), eq(serverChange.undone, false), sql`${serverChange.at} >= ${c.at}`)).orderBy(desc(serverChange.at)))
+        .filter((x) => !x.action.startsWith("展開"));
+      let undone = 0;
+      for (const x of list) {
+        try {
+          await this.undo(headers, id, x.id);
+          undone++;
+        } catch (e) {
+          return { undone, total: list.length, stopped: { title: x.title, message: e instanceof Error ? e.message : "元に戻せませんでした" } };
+        }
+      }
+      return { undone, total: list.length, stopped: null };
+    },
+
     /** 外す(サーバーのフォルダーからファイルを消す) */
     async remove(headers: Headers, id: string, filename: string) {
       const who = await requireTeam(auth, headers, { library: ["edit"] });

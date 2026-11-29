@@ -126,6 +126,19 @@ describe("無効にする・有効にする", () => {
     expect((await lib.changes(owner, A))[0]).toMatchObject({ action: "無効にする", title: "Hand-2.3.jar" });
     rmSync(join(rootA, "plugins", "Hand-2.3.jar.disabled"), { force: true });
   });
+
+  it("まとめて巻き戻す: 選んだ変更と、それより新しい変更を、新しい順に元に戻す(古いものは戻さない)", async () => {
+    const before = names(rootA);
+    const older = (await lib.changes(owner, A))[0];
+    await lib.setEnabled(owner, A, "LuckPerms-5.4.0.jar", false);
+    const first = (await lib.changes(owner, A))[0];
+    await lib.remove(owner, A, "Other-1.0.jar");
+    expect(names(rootA)).toEqual(["LuckPerms-5.4.0.jar.disabled", "Other-1.0.jar.craftshelf-removed"]);
+    expect(await code(lib.undoSince(viewer, A, first.id))).toBe(403);
+    expect(await lib.undoSince(owner, A, first.id)).toMatchObject({ undone: 2, total: 2, stopped: null });
+    expect(names(rootA)).toEqual(before);
+    expect((await lib.changes(owner, A)).find((c) => c.id === older.id)?.undone).toBe(false);
+  });
 });
 
 describe("設定フォルダの退避", () => {

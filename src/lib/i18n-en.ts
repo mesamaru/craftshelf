@@ -1,6 +1,28 @@
 // 英語表示の辞書(日本語 → 英語)。画面に日本語の文言を足したら、ここにも英訳を足す。
 // 長い語句から順に置き換えるので、文の一部だけが一致する短い語句は、長い文で先に置き換えられる
 export const EN: Record<string, string> = {
+  "入れています。この画面を閉じても、パネルが最後まで入れます。様子と結果は上の「処理」で見られます。": "Installing. The panel will finish even if you close this screen. Check progress and results under Jobs at the top.",
+  "入れています。閉じても続きます(様子は上の「処理」)": "Installing. Continues if you close this (see Jobs at the top)",
+  "入れています": "Installing",
+  "始めています…": "Starting…",
+  "状態": "Status",
+  "対象": "Target",
+  "始めた人": "Started by",
+  "受け付けた時刻": "Requested at",
+  "始まった時刻": "Started at",
+  "終わった時刻": "Finished at",
+  "かかった時間": "Duration",
+  "途中経過": "Progress",
+  "失敗した理由": "Reason for failure",
+  "結果": "Result",
+  "終わると、ここに結果が出ます。画面を閉じても処理は続きます。": "The result will appear here when it finishes. The job continues even if you close the screen.",
+  "結果の記録はありません。": "No result was recorded.",
+  "変更の内容は「操作の記録」にも残ります。": "Changes are also kept in the activity log.",
+  "押すと詳細を見られます": "Tap for details",
+  "処理の様子を読めませんでした。上のバーの「処理」で結果を確かめてください": "Couldn't read the job status. Check the result under Jobs in the top bar",
+  "版を選んでいます": "Choosing a version",
+  "前提を確かめています": "Checking dependencies",
+  "処理が見つかりません": "Job not found",
   "証明書を確かめない": "Don't verify the certificate",
   "自己署名の証明書のパネルにつなぐときだけ使います": "Use only for panels with a self-signed certificate",
   "Pterodactyl の証明書を確かめない": "Stop verifying the Pterodactyl certificate",
@@ -2256,6 +2278,11 @@ export const EN_WHOLE: Record<string, string> = {
 const DAY: Record<string, string> = { 日: "Sun", 月: "Mon", 火: "Tue", 水: "Wed", 木: "Thu", 金: "Fri", 土: "Sat" };
 type To = string | ((...m: string[]) => string);
 export const EN_RULES: [RegExp, To][] = [
+  [/^(.+)の詳細$/, (_, s) => `${EN[s] ?? s} details`],
+  [/^(.+) をサーバーへ送っています$/, "Sending $1 to the server"],
+  [/^(.+) を入れました$/, "Installed $1"],
+  [/^(.+) を更新しました$/, "Updated $1"],
+  [/^(.+) を入れられませんでした: (.*)$/, (_, a, b) => `Couldn't install ${a}: ${EN[b] ?? b}`],
   [/^この変更から新しいほうの (\d+) 件を、新しい順に元に戻しますか[?？]\(戻せないものがあれば、そこで止めます\)$/, "Undo the $1 newest changes up to this one, newest first? (Stops at the first one that can't be undone)"],
   [/^(\d+) 件を戻し、(.+?) で止めました: (.+)$/, "Undid $1, stopped at $2: $3"],
   [/^(.+?)\(チャンネル (\d+)\)$/, "$1 (channel $2)"],

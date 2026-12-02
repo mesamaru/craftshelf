@@ -59,8 +59,6 @@ export function setService(deps: Deps) {
     return [head, ...lines].join("\n");
   };
 
-  const head = (list: ApplyResult[]) => summary(list).split("\n")[0];
-
   async function setOf(teamId: string, id: string) {
     const [s] = await db.select().from(addonSet).where(and(eq(addonSet.id, id), eq(addonSet.teamId, teamId)));
     if (!s) throw new HttpError(404, "セットが見つかりません");
@@ -348,7 +346,7 @@ export function setService(deps: Deps) {
       await serverInTeam(teamId, serverId);
       await needServerAccess(deps, who, serverId);
       const items = await itemsFor(set.id, serverId);
-      const r = await jobs.track({ teamId, userId: user.id, serverId, action: "セットを入れる", target: set.name }, () => applyTo(teamId, user.id, items, serverId, "add"), head);
+      const r = await jobs.track({ teamId, userId: user.id, serverId, action: "セットを入れる", target: set.name }, () => applyTo(teamId, user.id, items, serverId, "add"), summary);
       await record({ teamId, userId: user.id, kind: "sets", action: "セットを入れる", target: `${set.name} → ${await serverName(serverId)}`, detail: summary(r) });
       return r;
     },
@@ -464,7 +462,7 @@ export function setService(deps: Deps) {
       const set = await setOf(teamId, b.setId);
       const items = await itemsFor(set.id, serverId);
       const r = await jobs.track({ teamId, userId: user.id, serverId, action: "セットでそろえる", target: set.name },
-        () => applyTo(teamId, user.id, items, serverId, mode === "update" ? "update" : "sync", mode === "mirror"), head);
+        () => applyTo(teamId, user.id, items, serverId, mode === "update" ? "update" : "sync", mode === "mirror"), summary);
       await record({ teamId, userId: user.id, kind: "sets", action: "セットでそろえる", target: `${await serverName(serverId)}(${set.name})`, detail: summary(r) });
       return r;
     },
@@ -554,7 +552,7 @@ export function setService(deps: Deps) {
         let results: ApplyResult[] = [];
         let error = "";
         try {
-          results = await queue.run(i, () => copyInto(teamId, user.id, from, t.id, mode as CopyMode), head);
+          results = await queue.run(i, () => copyInto(teamId, user.id, from, t.id, mode as CopyMode), summary);
         } catch (e) {
           if (!isHttpError(e)) { await queue.skipRest(i); throw e; }
           error = e.message;
@@ -582,7 +580,7 @@ export function setService(deps: Deps) {
         let results: ApplyResult[] = [];
         let error = "";
         try {
-          results = (await queue.run(i, () => updateInstalled(who.teamId, who.user.id, t.id), head)).filter((r) => r.status !== "present");
+          results = (await queue.run(i, () => updateInstalled(who.teamId, who.user.id, t.id), summary)).filter((r) => r.status !== "present");
         } catch (e) {
           if (!isHttpError(e)) { await queue.skipRest(i); throw e; }
           error = e.message;
@@ -634,7 +632,7 @@ export function setService(deps: Deps) {
         try {
           // 処理の一覧にも、何か変えたとき・失敗したときだけ残す(動いている間は出す)
           const changed = (r: ApplyResult[]) => r.some((x) => x.status !== "present");
-          const r = await jobs.track({ teamId: s.teamId, userId: null, serverId: s.id, action: "自動更新" }, () => updateInstalled(s.teamId, null, s.id), head, changed);
+          const r = await jobs.track({ teamId: s.teamId, userId: null, serverId: s.id, action: "自動更新" }, () => updateInstalled(s.teamId, null, s.id), summary, changed);
           if (changed(r)) await record({ teamId: s.teamId, userId: null, kind: "schedule", also: alsoOf(r), action: "自動更新", target: s.name, detail: summary(r) });
         } catch (e) {
           if (!isHttpError(e)) console.error("[自動更新] 動かせませんでした:", e);

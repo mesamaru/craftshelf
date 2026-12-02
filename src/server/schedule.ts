@@ -43,7 +43,8 @@ export function scheduleService(deps: Deps, sets: ReturnType<typeof setService>)
 
   async function run(teamId: string, mode: Mode) {
     const action = mode === "sync" ? "予約でそろえる" : "予約で更新を確かめる";
-    const { servers, summary } = await jobs.track({ teamId, userId: null, action }, () => sets.runForSchedule(teamId, mode), (r) => `${r.servers.length} 台`);
+    const { servers, summary } = await jobs.track({ teamId, userId: null, action }, () => sets.runForSchedule(teamId, mode), (r) => [`${r.servers.length} 台`,
+      ...r.servers.map((s) => (s.error ? `■ ${s.server}: ${s.error}` : `■ ${s.server}(${s.set}): ${r.summary(s.results).split("\n")[0]}`))].join("\n"));
     const lines = servers.map((s) => (s.error ? `■ ${s.server}: ${s.error}` : `■ ${s.server}(${s.set}): ${summary(s.results).split("\n")[0]}`));
     const changed = servers.filter((s) => s.error || s.results.some((r) => !["present", "skipped"].includes(r.status)));
     const detail = [lines.join("\n"), ...changed.filter((s) => !s.error).map((s) => `\n${s.server}\n${summary(s.results).split("\n").slice(1).join("\n")}`)].join("\n");
@@ -60,7 +61,7 @@ export function scheduleService(deps: Deps, sets: ReturnType<typeof setService>)
     let r: ApplyResult[];
     try {
       r = await jobs.track({ teamId, userId: null, serverId, action: label },
-        () => (action === "sync" ? sets.syncForSchedule(teamId, serverId) : sets.updateForSchedule(teamId, serverId)), (x) => sets.summary(x).split("\n")[0]);
+        () => (action === "sync" ? sets.syncForSchedule(teamId, serverId) : sets.updateForSchedule(teamId, serverId)), (x) => sets.summary(x));
     } catch (e) {
       if (!isHttpError(e)) throw e;
       await record({ teamId, userId: null, kind: "schedule", also: ["errors"], action: label, target: name, detail: `できませんでした: ${e.message}` });

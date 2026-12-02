@@ -553,6 +553,39 @@ await step("「＋ 入れる」は、プラグインの一覧 → 版の一覧�
   await page.keyboard.press("Escape");
 });
 
+// 入れる作業は裏で動き、上のバーの「処理」に出る。終わったら知らせ、処理の詳細で結果の全部を見られる(0.04.49)
+await step("入れる作業は処理として裏で動き、終わったものの詳細を見られる", async () => {
+  await page.goto(base + "/servers");
+  const link = page.locator(".srv-side a.row", { hasText: "E2E" }).first();
+  if (!(await link.waitFor({ timeout: 8000 }).then(() => true, () => false))) return console.log("     (フォルダのサーバーは自分用の版だけ)");
+  await link.click();
+  await page.waitForURL(/\/servers\/[^/?]+/);
+  await page.goto(`${base}/servers/${page.url().split("/servers/")[1].split("?")[0]}?tab=addons`);
+  await page.getByRole("button", { name: "＋ 入れる" }).click();
+  const dlg = page.locator(".sheet").last();
+  await dlg.getByRole("tab", { name: "ライブラリ" }).click();
+  await dlg.locator(".row", { hasText: "E2EPlugin" }).first().click();
+  await dlg.locator(".vlist .vrow").first().waitFor({ timeout: 20000 });
+  await dlg.getByRole("button", { name: "入れる", exact: true }).click();
+  await dlg.getByText(/E2EPlugin .*を入れました|入れています。この画面を閉じても/).first().waitFor({ timeout: 20000 });
+  await page.locator(".job-toast").waitFor({ timeout: 20000 }); // 終わったら上に知らせる
+  await page.screenshot({ path: ".e2e/job-toast.png" });
+  await page.locator(".job-toast .mid").click(); // 知らせを押すと詳細
+  const detail = page.getByRole("dialog", { name: /入れる|更新する/ }).last();
+  await detail.getByText("結果").waitFor();
+  await detail.getByText(/・ファイル: /).waitFor();
+  await page.screenshot({ path: ".e2e/job-detail.png" });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  // 上のバーの「処理」のシートの行からも詳細を開ける
+  await page.locator(".top .rbtn.jobs").click();
+  const jobsSheet = page.getByRole("dialog", { name: "処理" });
+  await jobsSheet.locator(".job-row", { hasText: "E2EPlugin" }).first().click();
+  await page.getByRole("dialog", { name: /入れる|更新する/ }).last().getByText(/・ファイル: /).waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+});
+
 // ビルドしたものでは HttpError のクラスが 2 つの束に分かれるので、エラーが 500 にならず理由どおりに返るかを確かめる(03.67.01)
 await step("API・アップロードのエラーが、理由どおりの番号と文で返る", async () => {
   const expectRes = async (what, res, status, text) => {

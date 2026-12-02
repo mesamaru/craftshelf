@@ -31,6 +31,11 @@ export const installMod = createServerFn({ method: "POST" })
   .validator(z.object({ id: sid, projectId: z.string().max(20), source, versionId: z.string().min(1).max(64).optional(), kind, unsupported: z.boolean().optional() }))
   .handler(async ({ data }) => (await svc()).install(headers(), data.id, data.projectId, data.source, data.versionId, data.kind, data.unsupported));
 
+/** 入れる処理を裏で始め、すぐに処理の ID を返す(画面を閉じても最後まで入れる)。終わりは jobOutcome で待つ */
+export const startInstallMod = createServerFn({ method: "POST" })
+  .validator(z.object({ id: sid, projectId: z.string().max(20), source, versionId: z.string().min(1).max(64).optional(), kind, unsupported: z.boolean().optional(), title: z.string().max(200).optional() }))
+  .handler(async ({ data }) => (await svc()).installStart(headers(), data.id, data.projectId, data.source, data.versionId, data.kind, data.unsupported, data.title));
+
 export const modVersions = createServerFn({ method: "GET" })
   .validator(z.object({ id: sid, projectId: z.string().max(20), source, kind }))
   .handler(async ({ data }) => (await svc()).versions(headers(), data.id, data.source, data.projectId, data.kind));

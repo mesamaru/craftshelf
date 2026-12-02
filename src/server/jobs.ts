@@ -4,14 +4,15 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { job, server, user } from "./db/schema";
-import { requireTeam } from "./guard";
+import { HttpError, requireTeam } from "./guard";
 import { type Deps, serverScope } from "./servers";
 
 export const JOB_LIMITS = { keepDays: 30, list: 200 };
 export type JobState = "queued" | "running" | "done" | "failed";
 export type JobInfo = { teamId: string; userId: string | null; serverId?: string | null; action: string; target?: string };
 
-const short = (s: string) => (s.length > 2000 ? `${s.slice(0, 2000)}…` : s);
+// 結果のまとめ(1 行目が一覧に出る見出し、2 行目からは詳細のシートに出す中身)
+const short = (s: string) => (s.length > 20_000 ? `${s.slice(0, 20_000)}…` : s);
 const quiet = (p: Promise<unknown>) => p.catch((e) => console.error("[処理の一覧] 書けませんでした:", e));
 
 // 動いている処理の途中経過を書く先(track・queue の中で動いている処理だけ。外では何もしない)
@@ -19,6 +20,15 @@ const current = new AsyncLocalStorage<(done: number, total: number | null, note:
 /** 途中経過を知らせる(done / total 個目と、いまの中身。total が分からなければ null)。処理の中のどこからでも呼べる */
 export const progress = (done: number, total: number | null, note = "") => current.getStore()?.(done, total, note);
 const PROGRESS_EVERY_MS = 1000; // 書くのは 1 秒に 1 回まで(最後の 1 つは必ず書く)
+
+// 裏で動かした処理(start)の戻り値。画面が終わりを待つときに読む(覚えるのはこのプロセスの中だけ・終わってから OUTCOME_MS まで)
+type Outcome = { ok: true; value: unknown } | { ok: false; error: string; status?: number };
+const OUTCOME_MS = 30 * 60_000;
+const outcomes: Map<string, Outcome> = ((globalThis as { __craftshelfJobOutcomes?: Map<string, Outcome> }).__craftshelfJobOutcomes ??= new Map());
+const keepOutcome = (id: string, o: Outcome) => {
+  outcomes.set(id, o);
+  setTimeout(() => outcomes.delete(id), OUTCOME_MS).unref?.();
+};
 
 export function jobService(deps: Deps) {
   const { db, auth } = deps;
@@ -67,6 +77,44 @@ export function jobService(deps: Deps) {
     /** 処理を記録しながら動かす(detail は成功したときの結果のまとめ。keep が false を返したら、終わったあと一覧から消す) */
     async track<T>(info: JobInfo, fn: () => Promise<T>, detail?: (r: T) => string, keep?: (r: T) => boolean): Promise<T> {
       return runAs(await add(info, "running"), fn, detail, keep);
+    },
+
+    /**
+     * 処理を記録しながら裏で動かし、すぐに処理の ID を返す(画面を閉じても、処理は最後まで動く)。
+     * 戻り値・エラーは outcome で読める(画面が開いていれば、終わってから一覧を読み直すのに使う)
+     */
+    async start<T>(info: JobInfo, fn: () => Promise<T>, detail?: (r: T) => string) {
+      const id = await add(info, "running");
+      // 戻り値は、状態を「終わった」と書く前に覚える(画面が終わったのを見てから読みに来ても、必ずあるように)
+      void runAs(id, async () => {
+        try {
+          const value = await fn();
+          keepOutcome(id, { ok: true, value });
+          return value;
+        } catch (e) {
+          const status = typeof (e as { status?: unknown })?.status === "number" ? (e as { status: number }).status : undefined;
+          keepOutcome(id, { ok: false, error: e instanceof Error ? e.message : String(e), status });
+          if (!status) console.error(`[処理の一覧] ${info.action} に失敗しました:`, e);
+          throw e;
+        }
+      }, detail).catch(() => {}); // 失敗は処理の一覧と outcome に残した
+      return id;
+    },
+
+    /** 裏で動かした処理の様子(同じチームの人だけ)。終わっていれば、戻り値(result)かエラー(error)も返す */
+    async outcome(headers: Headers, id: string) {
+      const who = await requireTeam(auth, headers);
+      const [r] = await db.select({ state: job.state, detail: job.detail, serverId: job.serverId, userId: job.userId,
+        progressDone: job.progressDone, progressTotal: job.progressTotal, progressNote: job.progressNote })
+        .from(job).where(and(eq(job.id, id), eq(job.teamId, who.teamId)));
+      const scope = r && await serverScope(deps, who);
+      if (!r || (scope && r.userId !== who.user.id && !(r.serverId && scope.has(r.serverId)))) throw new HttpError(404, "処理が見つかりません");
+      const o = outcomes.get(id);
+      const state = r.state as JobState;
+      return { state, detail: r.detail, progressDone: r.progressDone, progressTotal: r.progressTotal, progressNote: r.progressNote,
+        // 戻り値は JSON の文字列(形は処理ごとに違うので、画面で読む)。終わったのに無い(パネルが再起動した)ときは null
+        result: state === "done" && o?.ok ? JSON.stringify(o.value ?? null) : null,
+        error: state === "failed" ? (o && !o.ok ? o.error : r.detail) : "" };
     },
 
     /** まとめて動かすものを、先に「待ち」として並べる。返す関数で 1 つずつ動かす */

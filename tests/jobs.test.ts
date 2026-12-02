@@ -96,4 +96,21 @@ describe("処理の一覧", () => {
     await p;
     expect((await jobs.list(owner)).find((j) => j.action === "途中経過")).toMatchObject({ state: "done", progressDone: 3, progressTotal: 3 });
   });
+
+  it("裏で動かす(start): すぐ ID を返し、終わったら outcome で結果・エラーを読める。ほかのチームからは読めない", async () => {
+    let release = () => {};
+    const id = await jobs.start({ teamId, userId: ownerId, serverId: sid.a, action: "入れる", target: "テスト用 Mod" },
+      () => new Promise<{ title: string }>((r) => { release = () => r({ title: "テスト用 Mod" }); }), (r) => `${r.title} 1.0\n・ファイル: a.jar`);
+    expect(await jobs.outcome(owner, id)).toMatchObject({ state: "running", result: null, error: "" });
+    await expect(jobs.outcome(other, id)).rejects.toThrow("処理が見つかりません");
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    const o = await jobs.outcome(owner, id);
+    expect(o).toMatchObject({ state: "done", detail: "テスト用 Mod 1.0\n・ファイル: a.jar" });
+    expect(JSON.parse(o.result!)).toEqual({ title: "テスト用 Mod" });
+
+    const bad = await jobs.start({ teamId, userId: ownerId, serverId: sid.a, action: "入れる" }, async () => { throw new HttpError(404, "合う版がありません"); });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await jobs.outcome(owner, bad)).toMatchObject({ state: "failed", result: null, error: "合う版がありません" });
+  });
 });

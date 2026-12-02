@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
+import { installViaJob } from "~/lib/install-bg";
 import { ActionBar, Btn, Chip, ChipBar, Info, Sheet, Tabs } from "~/lib/ui";
-import { adoptMod, identifyMods, installMod, installedMods, libraryCatalog, removeMod, setModEnabled, setModHold } from "~/lib/library-api";
+import { adoptMod, identifyMods, installedMods, libraryCatalog, removeMod, setModEnabled, setModHold } from "~/lib/library-api";
 import { VersionChooser } from "~/lib/version-picker";
 import { useCan } from "~/lib/use-can";
 import { AddonIcon } from "~/lib/type-icon";
@@ -35,7 +36,7 @@ function Compare() {
   const edit = can({ library: ["edit"] });
   const router = useRouter();
   const navigate = useNavigate();
-  const install = useServerFn(installMod);
+  const install = installViaJob;
   const [sel, setSel] = useState(() => data.servers.slice(0, 4).map((s) => s.id));
   const [diffOnly, setDiffOnly] = useState(false);
   const [picks, setPicks] = useState(() => new Map<string, Pick>());
@@ -239,7 +240,7 @@ function Picked({ serverId, mc, item, pick, onPick }: { serverId: string; mc: st
 
 // 入っているマス: 版を押すと、版を変える・外す
 function Installed({ serverId, mc, item, version, filename, onDone }: { serverId: string; mc: string; item: Item; version: string; filename: string; onDone: () => void }) {
-  const install = useServerFn(installMod);
+  const install = installViaJob;
   const remove = useServerFn(removeMod);
   const hold = useServerFn(setModHold);
   const toggle = useServerFn(setModEnabled);

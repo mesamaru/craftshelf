@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { editLibraryItem, favoriteLibraryItem, installMod, libraryCatalog, modVersions, libraryItemChangelog, libraryItemVersions, libraryMissingDeps,
+import { installInBackground, installViaJob } from "~/lib/install-bg";
+import { editLibraryItem, favoriteLibraryItem, libraryCatalog, modVersions, libraryItemChangelog, libraryItemVersions, libraryMissingDeps,
   linkLibraryDep, modpackFromItem, outdatedLibraryServers, relinkLibraryItem, removeLibraryItem, tagLibraryItems } from "~/lib/library-api";
 import { LIBRARY_CHANGED, UploadResults, droppedFiles, libraryChanged, useUploader } from "~/lib/library-add";
 import { ITEM_TYPES, ITEM_TYPE_IDS, type ItemType, mcCompare, mcCovers, mcRange } from "~/lib/platforms";
@@ -345,7 +346,7 @@ function Bulk({ ids, cat, share, allShown, onAll, onClear, onDone }:
   const plan = useServerFn(zipPlan);
   const toSet = useServerFn(toggleSetItem);
   const remove = useServerFn(removeLibraryItem);
-  const install = useServerFn(installMod);
+  const install = installViaJob;
   const loadSets = useServerFn(listSets);
   const [sets, setSets] = useState<{ id: string; name: string }[]>([]);
   const [sheet, setSheet] = useState<"" | "sets" | "install" | "share">("");
@@ -469,7 +470,7 @@ function Bulk({ ids, cat, share, allShown, onAll, onClear, onDone }:
 function ItemSheet({ item, cat, edit, admin, local, old, depInfo, onChange, onDeps, onFavorite, onClose, onRemoved }:
   { item: CatItem; cat: Catalog; edit: boolean; admin: boolean; local: boolean; old?: Set<string>; depInfo?: DepInfo;
     onChange: () => void; onDeps: () => void; onFavorite: () => void; onClose: () => void; onRemoved: () => void }) {
-  const install = useServerFn(installMod);
+  const install = installViaJob;
   const remove = useServerFn(removeLibraryItem);
   const tag = useServerFn(tagLibraryItems);
   const fromPack = useServerFn(modpackFromItem);
@@ -606,12 +607,12 @@ function InstallSheet({ item, cat, pack, onPack, onInstalled, onClose }:
 }
 
 function PutRow({ s, item, pack, onPack, onInstalled }: { s: Catalog["servers"][number]; item: CatItem; pack: boolean; onPack: (serverId: string) => void; onInstalled: () => void }) {
-  const install = useServerFn(installMod);
   const load = useServerFn(modVersions);
   const [rows, setRows] = useState<VRow[] | null>(null);
   const [chosen, setChosen] = useState<{ v: VRow; auto: boolean } | null>(null); // 選んだ版(null = 合う最新版)
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [started, setStarted] = useState(false); // 裏で入れ始めた(このシートを閉じても続く)
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
   const source = item.source as ItemSource;
@@ -629,10 +630,12 @@ function PutRow({ s, item, pack, onPack, onInstalled }: { s: Catalog["servers"][
     setBusy(true);
     setError("");
     try {
-      await install({ data: { id: s.id, projectId: item.projectId, source, versionId: chosen && !chosen.auto ? chosen.v.versionId : undefined, unsupported: v?.support === "no" } });
+      await installInBackground({ id: s.id, projectId: item.projectId, source, versionId: chosen && !chosen.auto ? chosen.v.versionId : undefined, unsupported: v?.support === "no", title: item.title },
+        () => { setStarted(true); setBusy(false); });
       setDone(true);
       onInstalled();
     } catch (e) {
+      setStarted(false);
       setError(message(e));
     } finally {
       setBusy(false);
@@ -646,12 +649,13 @@ function PutRow({ s, item, pack, onPack, onInstalled }: { s: Catalog["servers"][
         {!pack && rows && !v && <span className="sub">合う版がありません</span>}
         {!pack && v && <span className="sub" translate="no">{v.versionNumber}</span>}
         {!pack && v && <span className="sub">{chosen && !chosen.auto ? "選んだ版" : s.mc ? `サーバー ${s.mc} に合う最新版` : "合う最新版"}</span>}
+        {started && !done && <span className="sub wrap" role="status">入れています。閉じても続きます(様子は上の「処理」)</span>}
         {error && <span className="sub error" role="alert">{error}</span>}
       </span>
       {v && !pack && <SupportBadge s={v.support} />}
-      {done ? <span className="badge ok">入れました</span> : <>
+      {done ? <span className="badge ok">入れました</span> : started ? <span className="badge state-running">入れています</span> : <>
         {!pack && rows && rows.length > 0 && <Btn sm disabled={busy} onClick={() => setChoosing(true)}>版を選ぶ</Btn>}
-        <Btn kind="tint" sm disabled={busy || (!pack && !rows)} onClick={put}>{busy ? "入れています…" : "入れる"}</Btn>
+        <Btn kind="tint" sm disabled={busy || (!pack && !rows)} onClick={put}>{busy ? "始めています…" : "入れる"}</Btn>
       </>}
       {choosing && (
         <Sheet title={<span translate="no">{item.title}</span>} label={item.title} onClose={() => setChoosing(false)}>
@@ -665,7 +669,7 @@ function PutRow({ s, item, pack, onPack, onInstalled }: { s: Catalog["servers"][
 
 // 足りない前提(前提ごとにまとめる。どのサーバーかは出さず、足りないサーバーすべてに入れる)
 function DepWarnings({ servers, edit, onInstalled }: { servers: DepInfo; edit: boolean; onInstalled: () => void }) {
-  const install = useServerFn(installMod);
+  const install = installViaJob;
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const deps = new Map<string, { dep: DepInfo[number]["deps"][number]; serverIds: string[] }>();

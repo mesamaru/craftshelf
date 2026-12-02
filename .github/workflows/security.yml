@@ -1,0 +1,60 @@
+# セキュリティの確かめ(公開の準備。docs/DESIGN.md の「セキュリティの確かめ」)
+# - CodeQL: TypeScript・JavaScript のコードの危ない書き方を探す(結果は GitHub の「Security」→「Code scanning」)
+# - 依存の脆弱性: 本番で使うパッケージに high 以上の脆弱性があれば失敗にする(npm audit)
+# - Docker のイメージ: OS のパッケージと同梱物の脆弱性を Trivy で探す(結果は Code scanning に送る。失敗にはしない)
+# dev への push・pull request で動かす(定期の実行と Dependabot は、GitHub が既定のブランチ = main の設定しか読まないので、v03 が main になってから足す)
+name: security
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - name: 本番で使うパッケージの脆弱性(high 以上で失敗)
+        run: npm audit --omit=dev --audit-level=high
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t craftshelf-scan .
+      # Trivy は公式のコンテナで動かす(作ったイメージは Docker のソケット越しに読む)
+      - name: Trivy でイメージを確かめる
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" aquasec/trivy:latest \
+            image --format sarif --output /out/trivy.sarif --severity HIGH,CRITICAL --ignore-unfixed craftshelf-scan
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always() && hashFiles('trivy.sarif') != ''
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-image

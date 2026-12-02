@@ -328,9 +328,14 @@ v02(Python、`main`)は、v03 へ移れるようにしたところで更新を�
 
 ## これから決めること・作るもの
 
-1. CurseForge から探す、サーバーに入っている Mod の配布元を見つける(ファイルの中身や SHA-1 から)
-2. エージェント: 登録用のトークン・通信の約束事・02 の Python からの切り出し
-3. 公開の準備: 利用規約・プライバシーポリシー・監視・利用の上限・メールの送信(Resend などの送信サービス)・セキュリティスキャン
+1. ~~CurseForge から探す、サーバーに入っている Mod の配布元を見つける~~(入れた。`library.identify` の CurseForge の `fingerprints`)
+2. ~~エージェント: 登録用のトークン・通信の約束事~~(入れた。`agents.ts`・`agent-hub.ts`)。02 の Python からの切り出しは、まだ
+3. 公開の準備: 利用規約・プライバシーポリシー(`/terms`・`/privacy`)・メールの送信(`mail.ts`)・見張り用の `/api/health`・セキュリティの確かめ(下)は入れた。残りは利用の上限(サービス版)・見張りのしくみ(どこから `/api/health` を見るか)
+
+## セキュリティの確かめ(0.04.50 から)
+
+- `.github/workflows/security.yml`(dev への push・pull request): CodeQL(`security-extended`)・`npm audit --omit=dev --audit-level=high`(本番で使うパッケージに high 以上があれば失敗)・Docker のイメージを Trivy で(HIGH・CRITICAL の直せるもの。結果は Code scanning に送り、失敗にはしない)。
+- 定期の実行と Dependabot は、GitHub が既定のブランチ(いまは v02 の `main`)の設定しか読まないので、v03 が `main` になってから足す。
 
 ## ポート管理
 

@@ -20,7 +20,16 @@ import requests
 
 REPO = "mesamaru/craftshelf"
 NODE_INDEX = "https://nodejs.org/dist/latest-v24.x/"
-_TAG = re.compile(r"^(dev-)?v(03\.\d{2}\.\d{2})$")  # v03.xx.xx = 安定版 / dev-v03.xx.xx = 開発版
+# v03.xx.xx・v0.xx.xx = 安定版 / dev-v03.xx.xx・dev-v0.xx.xx = 開発版(v03 は 0.04.00 から版の形が 0.xx.xx になった)
+_TAG = re.compile(r"^(dev-)?v(03\.\d{2}\.\d{2}|0\.\d{2}\.\d{2})$")
+VERSION_RE = r"(?:03|0)\.\d{2}\.\d{2}"
+
+
+def version_key(version):
+    """v03 の版を比べるための数の組。旧の 03.AA.BB(メジャー.マイナー.修正)と、新の G.MM.mm(大型.メジャー.マイナー。0.04.00 から)を
+    v03 の compareVersion(src/lib/version.ts)と同じく [0, 3, AA, BB] / [G, MM, mm, 0] にする(文字のまま比べると 0.04.00 < 03.99.03 になる)。"""
+    a, b, c = (int(x) for x in version.split("."))
+    return (0, 3, b, c) if a == 3 else (a, b, c, 0)
 _UA = {"User-Agent": "craftshelf"}
 
 
@@ -41,7 +50,8 @@ def _root():
 def unsupported():
     """切り替えられない理由(切り替えられるなら None)。"""
     if getattr(sys, "frozen", False):
-        return "インストーラー版は、まだ v03 に対応していません(Docker で試せます)"
+        return ("インストーラー版は、パネルからは v03 に切り替えられません。v03 のインストーラー版"
+                "(GitHub のリリース v0.xx.xx の craftshelf-v03-…-win-x64.zip などの配布物)を入れると、v02 のデータを取り込んで起動します")
     if not sys.platform.startswith("linux"):
         return "v03 への切り替えは、Linux(Docker・install.sh)で動かしているときだけできます"
     if not _arch():
@@ -90,7 +100,7 @@ def pick_releases(items):
     for r in out:
         if r["version"] not in best or r["stable"]:
             best[r["version"]] = r
-    return sorted(best.values(), key=lambda x: x["version"], reverse=True)
+    return sorted(best.values(), key=lambda x: version_key(x["version"]), reverse=True)
 
 
 def preflight(conn):

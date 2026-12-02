@@ -390,6 +390,18 @@ pre.curl { margin: 4px 0 0; padding: 6px 8px; border-radius: 8px; background: va
 .job-progress { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .job-progress progress { flex: 0 0 120px; height: 6px; accent-color: var(--accent); }
 .job-progress > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-row .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-detail { gap: 4px; overflow-wrap: anywhere; }
+/* 待っていた処理が終わったときの知らせ(上のバーの下に出る。jobs-ui.tsx) */
+.job-toast { position: fixed; z-index: 50; top: calc(env(safe-area-inset-top, 0px) + 64px); right: 16px; width: min(380px, calc(100vw - 32px));
+  display: flex; align-items: flex-start; gap: 8px; padding: 12px 12px 12px 16px; border-radius: 18px; border: 1px solid var(--line);
+  background: var(--glass); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  border-left: 4px solid var(--accent); animation: job-toast-in 0.2s ease-out; }
+.job-toast.bad { border-left-color: var(--danger); }
+.job-toast .mid { cursor: pointer; }
+.job-toast .x { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 4px; }
+@keyframes job-toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .job-toast { animation: none; } }
 .row.click { cursor: pointer; }
 .row.click:hover { background: var(--chip); }
 .gtitle { font-size: 12px; font-weight: 600; color: var(--muted); margin: 18px 6px 6px; }

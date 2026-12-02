@@ -1,6 +1,7 @@
 // 処理(サーバーへの導入・セットでそろえる・本体の入れ替え・バックアップなど)の 1 行と、どの画面でも出る上のバーの「処理」のしるし。
 // しるしは、動いている処理があるか、まだ見ていない終わった処理があるときだけ出し、押すとシートで様子を見られる
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
 import { type listJobs, sharedJobs } from "./jobs-api";
 import { Icon, Sheet } from "./ui";
@@ -18,27 +19,79 @@ const took = (j: Job) => {
 /** 終わったが、結果の中に失敗がある(「失敗 1」など。セットを入れる・まとめて更新するで、一部だけ入らなかったとき) */
 export const partlyFailed = (j: Job) => j.state === "done" && /失敗 [1-9]/.test(j.detail ?? "");
 
-/** 処理の 1 行(状態・何を・どのサーバー・いつ・だれ・かかった時間・結果) */
-export function JobRow({ j }: { j: Job }) {
+/** 状態のしるし(一部だけ失敗したものは「一部失敗」) */
+const StateBadge = ({ j }: { j: Job }) => (partlyFailed(j) ? <span className="badge upd">一部失敗</span> : <span className={`badge state-${j.state}`}>{STATE[j.state]}</span>);
+
+/** 途中経過の棒と「done / total · 中身」 */
+function Progress({ j }: { j: Job }) {
+  if (j.state !== "running" || j.progressDone == null) return null;
   return (
-    <div className="row">
-      {partlyFailed(j) ? <span className="badge upd">一部失敗</span> : <span className={`badge state-${j.state}`}>{STATE[j.state]}</span>}
-      <span className="mid">
-        <span className="ttl">{j.action}{(j.serverName || j.target) && <> · <span translate="no">{[j.serverName, j.target].filter(Boolean).join(" · ")}</span></>}</span>
-        <span className="sub">
-          {time(j.createdAt)}{j.userName ? <> · <span translate="no">{j.userName}</span></> : " · 予約・自動"}{took(j) && <> · <span>{took(j)}</span></>}
-        </span>
-        {j.state === "running" && j.progressDone != null && (
-          <span className="job-progress small muted">
-            {j.progressTotal ? <progress max={j.progressTotal} value={j.progressDone} aria-label={`${j.progressDone} / ${j.progressTotal}`} /> : null}
-            <span>{j.progressTotal ? `${j.progressDone} / ${j.progressTotal}` : String(j.progressDone)}{j.progressNote && <> · <span translate="no">{j.progressNote}</span></>}</span>
-          </span>
-        )}
-        {j.detail && <span className={`small pre${j.state === "failed" ? " error" : " muted"}`}>{j.detail}</span>}
-      </span>
-    </div>
+    <span className="job-progress small muted">
+      {j.progressTotal ? <progress max={j.progressTotal} value={j.progressDone} aria-label={`${j.progressDone} / ${j.progressTotal}`} /> : null}
+      <span>{j.progressTotal ? `${j.progressDone} / ${j.progressTotal}` : String(j.progressDone)}{j.progressNote && <> · <span translate="no">{j.progressNote}</span></>}</span>
+    </span>
   );
 }
+
+/** 処理の 1 行(状態・何を・どのサーバー・いつ・だれ・かかった時間・結果の見出し)。押すと詳細のシート */
+export function JobRow({ j }: { j: Job }) {
+  const [open, setOpen] = useState(false);
+  const head = (j.detail ?? "").split("\n")[0];
+  const more = (j.detail ?? "").includes("\n");
+  return (
+    <>
+      <button type="button" className="row link job-row" onClick={() => setOpen(true)} aria-label={`${j.action}の詳細`}>
+        <StateBadge j={j} />
+        <span className="mid">
+          <span className="ttl">{j.action}{(j.serverName || j.target) && <> · <span translate="no">{[j.serverName, j.target].filter(Boolean).join(" · ")}</span></>}</span>
+          <span className="sub">
+            {time(j.createdAt)}{j.userName ? <> · <span translate="no">{j.userName}</span></> : " · 予約・自動"}{took(j) && <> · <span>{took(j)}</span></>}
+          </span>
+          <Progress j={j} />
+          {head && <span className={`small${j.state === "failed" ? " error" : " muted"}`}>{head}{more && " …"}</span>}
+        </span>
+        <span className="chev" aria-hidden="true">›</span>
+      </button>
+      {open && <JobDetail j={j} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** 処理の詳細(終わったものは結果の全部。動いているものは途中経過) */
+export function JobDetail({ j, onClose }: { j: Job; onClose: () => void }) {
+  const lines = (j.detail ?? "").split("\n");
+  return (
+    <Sheet title={j.action} onClose={onClose}>
+      <section className="group">
+        <div className="row"><span className="mid"><span className="sub">状態</span></span><StateBadge j={j} /></div>
+        {j.target && <div className="row"><span className="mid"><span className="sub">対象</span><span className="ttl wrap" translate="no">{j.target}</span></span></div>}
+        {j.serverName && (
+          <Link to="/servers/$id" params={{ id: j.serverId ?? "" }} className="row link" onClick={onClose}>
+            <span className="mid"><span className="sub">サーバー</span><span className="ttl" translate="no">{j.serverName}</span></span><span className="chev" aria-hidden="true">›</span>
+          </Link>
+        )}
+        <div className="row"><span className="mid"><span className="sub">始めた人</span><span>{j.userName ? <span translate="no">{j.userName}</span> : "予約・自動"}</span></span></div>
+        <div className="row"><span className="mid"><span className="sub">受け付けた時刻</span><span>{time(j.createdAt)}</span></span></div>
+        {j.startedAt && <div className="row"><span className="mid"><span className="sub">始まった時刻</span><span>{time(j.startedAt)}</span></span></div>}
+        {j.finishedAt && <div className="row"><span className="mid"><span className="sub">終わった時刻</span><span>{time(j.finishedAt)}</span></span></div>}
+        {took(j) && <div className="row"><span className="mid"><span className="sub">かかった時間</span><span>{took(j)}</span></span></div>}
+        {j.state === "running" && j.progressDone != null && <div className="row"><span className="mid"><span className="sub">途中経過</span><Progress j={j} /></span></div>}
+      </section>
+      <div className="gtitle">{j.state === "failed" ? "失敗した理由" : "結果"}</div>
+      <section className="group">
+        {j.detail
+          ? <div className="row"><span className={`mid pre job-detail${j.state === "failed" ? " error" : ""}`}>{lines.map((l, i) => <span key={i} className={i === 0 ? "ttl wrap" : "wrap"}>{l}</span>)}</span></div>
+          : <div className="row muted">{j.state === "running" || j.state === "queued" ? "終わると、ここに結果が出ます。画面を閉じても処理は続きます。" : "結果の記録はありません。"}</div>}
+      </section>
+      {j.state === "done" || j.state === "failed" ? <p className="sub">変更の内容は「操作の記録」にも残ります。</p> : null}
+    </Sheet>
+  );
+}
+
+/** 画面が待っていた処理が終わったことを、上のバーに知らせる(短い知らせを出す) */
+export type JobDone = { id: string; ok: boolean; text: string };
+const JOB_FINISHED = "craftshelf:job-finished";
+export const jobFinished = (d: JobDone) => window.dispatchEvent(new CustomEvent<JobDone>(JOB_FINISHED, { detail: d }));
 
 /** 処理を始めたことを、上のバーのしるしに知らせる(すぐ読み直して、動いているあいだは細かく見る) */
 export const JOBS_CHANGED = "craftshelf:jobs";
@@ -62,7 +115,21 @@ export function JobsButton() {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [seen, setSeen] = useState("");
   const [open, setOpen] = useState(false);
+  const [toast, setToast] = useState<JobDone | null>(null);
+  const [detail, setDetail] = useState("");
   const reload = () => { sharedJobs().then(setJobs, () => {}); };
+  // 待っていた処理が終わったら、短い知らせを出す(8 秒で消える。押すと詳細)
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const on = (e: Event) => {
+      setToast((e as CustomEvent<JobDone>).detail);
+      reload();
+      clearTimeout(t);
+      t = setTimeout(() => setToast(null), 8000);
+    };
+    window.addEventListener(JOB_FINISHED, on);
+    return () => { window.removeEventListener(JOB_FINISHED, on); clearTimeout(t); };
+  }, []);
   useEffect(() => {
     setSeen(readSeen());
     reload();
@@ -92,6 +159,19 @@ export function JobsButton() {
         <Icon name="jobs" />
         {running.length > 0 ? <span className="nb run">{running.length}</span> : fresh.length > 0 && <span className={`nb${failed ? "" : " ok"}`}>{failed || fresh.length}</span>}
       </button>
+      {toast && createPortal( // 上のバーの外(body)に出す(バーの重なり順・ぼかしの中に閉じ込められないように)
+        <div className={`job-toast${toast.ok ? "" : " bad"}`} role="status">
+          <button type="button" className="mid" onClick={() => { setDetail(toast.id); setToast(null); reload(); }}>
+            <span className="ttl wrap">{toast.text}</span>
+            <span className="sub">押すと詳細を見られます</span>
+          </button>
+          <button type="button" className="x" aria-label="閉じる" onClick={() => setToast(null)}>×</button>
+        </div>, document.body,
+      )}
+      {detail && (() => {
+        const j = (jobs ?? []).find((x) => x.id === detail);
+        return j ? <JobDetail j={j} onClose={() => setDetail("")} /> : null;
+      })()}
       {open && (
         <Sheet title="処理" onClose={() => setOpen(false)}>
           <div className="gtitle">実行中・待ち</div>

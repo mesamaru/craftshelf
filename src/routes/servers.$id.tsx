@@ -2,7 +2,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Link, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { LIBRARY_CHANGED } from "~/lib/library-add";
 import { useServerFn } from "@tanstack/react-start";
-import { identifyMods, libraryCatalog, serverChanges, undoChange, undoChangesSince, installMod, installedMods, modUpdates, removeMod, rollbackMod, searchMods, serverDetail, serverMissingDeps, setModEnabled, setModHold, setProfile } from "~/lib/library-api";
+import { installInBackground, installViaJob } from "~/lib/install-bg";
+import { identifyMods, libraryCatalog, serverChanges, undoChange, undoChangesSince, installedMods, modUpdates, removeMod, rollbackMod, searchMods, serverDetail, serverMissingDeps, setModEnabled, setModHold, setProfile } from "~/lib/library-api";
 import { importServerFile } from "~/lib/uploads-api";
 import { ApplyResults } from "~/lib/apply-results";
 import { ITEM_TYPES, MC_VERSION, PLATFORMS, STATE_LABELS, kindLabel, kindsOf, supportOf } from "~/lib/platforms";
@@ -186,7 +187,7 @@ function Overview({ st, state, control, server, soft, onPower, onSoftware, onTab
   AddonProps & { st: Status | null; state: string; control: boolean; server: { id: string; name: string }; soft: SoftInfo | string | null; onPower: () => void; onSoftware: () => void; onTab: (t: Tab) => void; onSetup?: () => void;
     stage: { id: string; name: string }[]; onPromote?: () => void }) {
   const run = useServerFn(updateServers);
-  const install = useServerFn(installMod);
+  const install = installViaJob;
   const [busy, setBusy] = useState("");
   const [results, setResults] = useState<Awaited<ReturnType<typeof updateServers>>[number] | null>(null);
   const [error, setError] = useState("");
@@ -331,7 +332,7 @@ function Addons(a: AddonProps) {
   const identify = useServerFn(identifyMods);
   const toggle = useServerFn(setModEnabled);
   const importFile = useServerFn(importServerFile);
-  const install = useServerFn(installMod);
+  const install = installViaJob;
   const remove = useServerFn(removeMod);
   const hold = useServerFn(setModHold);
   const rollback = useServerFn(rollbackMod);
@@ -487,7 +488,7 @@ function Addons(a: AddonProps) {
 
 // 版を変える: 版の一覧(このサーバーへの対応の印つき)から選んで入れ替える
 function Versions({ id, item, mc, onDone, onClose }: { id: string; item: Installed; mc: string; onDone: () => void; onClose: () => void }) {
-  const install = useServerFn(installMod);
+  const install = installViaJob;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -638,8 +639,8 @@ function FromLibrary({ have, mc, datapacks, type, onChoose }: { have: Set<string
 
 // 2 段目: 選んだものの版の一覧。合う最新版を選んでおき、どの版でも選べる。入れたら前提も知らせる
 function PickVersion({ id, mc, chosen, onBack, onInstalled }: { id: string; mc: string; chosen: Chosen; onBack: () => void; onInstalled: () => void }) {
-  const install = useServerFn(installMod);
   const [busy, setBusy] = useState(false);
+  const [started, setStarted] = useState(false); // 裏で入れ始めた(この画面を閉じても続く)
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
@@ -648,11 +649,13 @@ function PickVersion({ id, mc, chosen, onBack, onInstalled }: { id: string; mc: 
     setBusy(true);
     setError("");
     try {
-      const r = await install({ data: { id, projectId: chosen.projectId, source: chosen.source, kind, versionId: auto ? undefined : v.versionId, unsupported: v.support === "no" } });
+      const r = await installInBackground({ id, projectId: chosen.projectId, source: chosen.source, kind, versionId: auto ? undefined : v.versionId, unsupported: v.support === "no", title: chosen.title },
+        () => { setStarted(true); setBusy(false); });
       setDone(true);
       setNote(`${r.title} ${r.versionNumber} を入れました${r.deps.length ? `。前提も入れました: ${r.deps.map((d) => (d.ok ? `${d.title} ${d.detail}` : `${d.title}(入れられません: ${d.detail})`)).join("、")}` : ""}`);
       onInstalled();
     } catch (e) {
+      setStarted(false);
       setError(message(e));
     } finally {
       setBusy(false);
@@ -665,8 +668,9 @@ function PickVersion({ id, mc, chosen, onBack, onInstalled }: { id: string; mc: 
         <AddonIcon type={chosen.type} url={chosen.iconUrl} size="lg" />
         <span className="mid"><span className="ttl" translate="no">{chosen.title}</span><span className="sub">{sourceLabel(chosen.source, chosen.origin)}</span></span>
       </div>
-      {done ? <p className="notice" role="status">{note}</p>
-        : <VersionChooser args={{ id, projectId: chosen.projectId, source: chosen.source, kind }} mc={mc} label={busy ? "入れています…" : "入れる"} busy={busy} onChoose={put} />}
+      {done ? <p className="notice ok" role="status">{note}</p>
+        : started ? <p className="notice ok" role="status">入れています。この画面を閉じても、パネルが最後まで入れます。様子と結果は上の「処理」で見られます。</p>
+        : <VersionChooser args={{ id, projectId: chosen.projectId, source: chosen.source, kind }} mc={mc} label={busy ? "始めています…" : "入れる"} busy={busy} onChoose={put} />}
       {error && <p className="error" role="alert">{error}</p>}
     </>
   );

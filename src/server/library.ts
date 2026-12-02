@@ -20,7 +20,7 @@ import { fileStore, uploadService } from "./uploads";
 import { type JarMeta, analyzeJar, jarMeta } from "./jar";
 import { type VersionRange, rangeText, satisfies } from "./dep-range";
 import { eventService } from "./events";
-import { jobService } from "./jobs";
+import { jobService, progress } from "./jobs";
 import { type Deps, remote, serverOf, serverScope, worldOf } from "./servers";
 
 // 無料で使える範囲
@@ -576,8 +576,11 @@ export function modTools(deps: Deps) {
    * Modrinth の前提(必須)で、まだ入っていないものも入れる(depth 段まで)。opts.file を渡すと、その版を入れる(前の版に戻すとき)
    */
   async function installInto(teamId: string, userId: string | null, target: Target, p: Profile, source: ItemSource, projectId: string,
-    opts: { file?: Awaited<ReturnType<typeof fileById>>; depth?: number } = {}): Promise<Installed> {
+    opts: { file?: Awaited<ReturnType<typeof fileById>>; depth?: number; steps?: boolean } = {}): Promise<Installed> {
     const { row, client, remoteId } = target;
+    // 1 つだけ入れるとき(steps)は、処理の一覧に段階を出す(セットなどは、アイテムごとの途中経過を外で出す)
+    const step = (n: number, note: string) => { if (opts.steps) progress(n, 3, note); };
+    step(0, "版を選んでいます");
     const first = opts.file ?? await latestOrSaved(source, projectId, p, teamId);
     if (!first) throw new HttpError(404, await noFitReason(source, projectId, p, teamId));
     // 保存した版があれば、配布元から取らずに保存先から送る
@@ -597,6 +600,7 @@ export function modTools(deps: Deps) {
     // 入れ替えるときは、古い jar を消す前にプラグインの設定フォルダを退避しておく(元に戻すときに戻す)
     const config = stale.length ? await saveConfig(target, p, stale[0].filename) : "";
 
+    step(1, `${file.filename} をサーバーへ送っています`);
     // アップロードしたものは、保存先から読んでサーバーに送る。配布元のものは、サーバーに直接取り込ませる(パネルが断れば、このアプリが取ってきて送る)
     if (file.upload) {
       // 一時フォルダに少しずつ写してから送る(1 GB の jar もメモリに全部を載せない)
@@ -647,6 +651,7 @@ export function modTools(deps: Deps) {
     // 前提(Modrinth・CurseForge・Hangar の必須)のうち、このサーバーにまだ無いもの。入れられなくても、もとのものは入れたまま
     const deps: Installed["deps"] = [];
     const depth = opts.depth ?? 2;
+    step(2, "前提を確かめています");
     if ((source === "modrinth" || source === "curseforge" || source === "hangar") && depth > 0 && file.deps?.length) {
       const have = new Set((await db.select({ id: installedMod.projectId }).from(installedMod)
         .where(and(eq(installedMod.serverId, row.id), eq(installedMod.source, source)))).map((x) => x.id));
@@ -986,6 +991,59 @@ export function libraryService(deps: Deps) {
       .where(and(eq(storageTarget.teamId, teamId), eq(storageTarget.active, true))) : [];
     return deps.local ? { name: store?.name ?? "", kind: store?.kind ?? "" } : null;
   };
+
+  /** 入れる前の確かめ(権限・サーバー・版)をして、処理の一覧の情報と、入れる処理を返す(install・installStart で共通) */
+  async function prepareInstall(headers: Headers, id: string, projectId: string, source: string, versionId?: string, kind?: string, unsupported = false, title = "") {
+    const src = sourceOf(source);
+    const who = await requireTeam(auth, headers, { library: ["edit"] });
+    const { teamId, user } = who;
+    const { row, client, remoteId } = await serverOf(deps, who, id);
+    const p = await targetProfile(teamId, row.id, await needProfile(row.id), src, projectId, kind);
+    let file: Awaited<ReturnType<typeof fileById>> = null;
+    let hold = false;
+    if (versionId) {
+      // 版の一覧に出した版だけを受け付ける。Minecraft に対応しない版は、unsupported: true(確かめたうえで)のときだけ
+      const { rows, error, sel } = await mergedRows(src, projectId, p, teamId, true);
+      const chosen = rows.find((v) => v.versionId === versionId);
+      if (!chosen) throw error && !rows.length ? error : new HttpError(400, "この版は、このサーバーの種類・バージョンに合いません");
+      if (chosen.support === "no" && !unsupported) throw new HttpError(400, `この版は、このサーバーの Minecraft(${p.mcVersion})に対応していません(対応: ${mcRange(chosen.mcVersions) || "不明"})。確かめたうえで入れるときは unsupported: true を付けてください`);
+      file = await fileById(src, projectId, versionId, teamId, p.platform);
+      if (!file) throw new HttpError(404, "その版は見つかりません");
+      hold = bestOf(rows, sel.channel, sel.rank)?.versionId !== versionId;
+    } else {
+      // 結び付けたセットで版を固定しているものは、版を選ばなければ(「更新」を押しても)固定した版を入れる
+      const pin = (await pinsOf(row.id)).get(`${src}:${projectId}`);
+      if (pin) file = await fileById(src, projectId, pin.versionId, teamId, p.platform);
+    }
+    // 処理の一覧に出す名前: 画面から渡されたもの → ライブラリの名前 → 入っているものの名前
+    const [item] = title ? [] : await db.select({ title: libraryItem.title }).from(libraryItem)
+      .where(and(eq(libraryItem.teamId, teamId), eq(libraryItem.source, src), eq(libraryItem.projectId, projectId)));
+    const [have] = title || item ? [] : await db.select({ title: installedMod.title }).from(installedMod)
+      .where(and(eq(installedMod.serverId, row.id), eq(installedMod.source, src), eq(installedMod.projectId, projectId)));
+    const name = (title || item?.title || have?.title || "").slice(0, 100);
+    const info = { teamId, userId: user.id, serverId: row.id, action: have ? "更新する" : "入れる", target: name };
+    const run = async () => {
+      const r = await installInto(teamId, user.id, { row, client, remoteId }, p, src, projectId, { ...(file ? { file } : {}), steps: true });
+      if (hold) await db.insert(serverHold).values({ serverId: row.id, source: src, projectId, createdBy: user.id }).onConflictDoNothing();
+      await record({ teamId, userId: user.id, kind: "changes", action: r.replaced.length ? "更新" : "入れる", target: row.name,
+        detail: `${r.title} ${r.versionNumber}(${SOURCE_LABEL[src]})${hold ? "・版を選んだので更新を止めました" : ""}${r.deps.length ? `\n前提: ${r.deps.map((d) => `${d.title} ${d.ok ? d.detail : `(入れられません: ${d.detail})`}`).join("、")}` : ""}` });
+      return { ...r, held: hold, source: src, projectId };
+    };
+    return { info, run };
+  }
+
+  /** 入れた結果のまとめ(1 行目は処理の一覧の見出し。2 行目からは詳細) */
+  function installDetail(r: { title: string; filename: string; versionNumber: string; replaced: string[]; deps: { title: string; ok: boolean; detail: string }[]; held: boolean; source: ItemSource }) {
+    const fails = r.deps.filter((d) => !d.ok).length;
+    return [
+      `${r.title} ${r.versionNumber}${fails ? ` · 前提の失敗 ${fails}` : ""}`,
+      `・ファイル: ${r.filename}`,
+      `・配布元: ${SOURCE_LABEL[r.source]}`,
+      ...r.replaced.map((f) => `・入れ替えて消したファイル: ${f}`),
+      ...(r.held ? ["・版を選んだので、このアドオンの更新を止めました"] : []),
+      ...r.deps.map((d) => `・前提 ${d.title}: ${d.ok ? `${d.detail} を入れました` : `入れられません(${d.detail})`}`),
+    ].join("\n");
+  }
 
   return {
     /** ライブラリの件数と使っている保存先(枠の「ライブラリ N」と保存先の印に使う。catalog より軽い) */
@@ -1542,33 +1600,17 @@ export function libraryService(deps: Deps) {
      * データパックは、kind = "datapack" か、ライブラリの種類がデータパックのとき(ワールドの datapacks に入れる)
      */
     async install(headers: Headers, id: string, projectId: string, source = "modrinth", versionId?: string, kind?: string, unsupported = false) {
-      const src = sourceOf(source);
-      const who = await requireTeam(auth, headers, { library: ["edit"] });
-      const { teamId, user } = who;
-      const { row, client, remoteId } = await serverOf(deps, who, id);
-      const p = await targetProfile(teamId, row.id, await needProfile(row.id), src, projectId, kind);
-      let file: Awaited<ReturnType<typeof fileById>> = null;
-      let hold = false;
-      if (versionId) {
-        // 版の一覧に出した版だけを受け付ける。Minecraft に対応しない版は、unsupported: true(確かめたうえで)のときだけ
-        const { rows, error, sel } = await mergedRows(src, projectId, p, teamId, true);
-        const chosen = rows.find((v) => v.versionId === versionId);
-        if (!chosen) throw error && !rows.length ? error : new HttpError(400, "この版は、このサーバーの種類・バージョンに合いません");
-        if (chosen.support === "no" && !unsupported) throw new HttpError(400, `この版は、このサーバーの Minecraft(${p.mcVersion})に対応していません(対応: ${mcRange(chosen.mcVersions) || "不明"})。確かめたうえで入れるときは unsupported: true を付けてください`);
-        file = await fileById(src, projectId, versionId, teamId, p.platform);
-        if (!file) throw new HttpError(404, "その版は見つかりません");
-        hold = bestOf(rows, sel.channel, sel.rank)?.versionId !== versionId;
-      } else {
-        // 結び付けたセットで版を固定しているものは、版を選ばなければ(「更新」を押しても)固定した版を入れる
-        const pin = (await pinsOf(row.id)).get(`${src}:${projectId}`);
-        if (pin) file = await fileById(src, projectId, pin.versionId, teamId, p.platform);
-      }
-      const r = await jobService(deps).track({ teamId, userId: user.id, serverId: row.id, action: "入れる" },
-        () => installInto(teamId, user.id, { row, client, remoteId }, p, src, projectId, file ? { file } : {}), (x) => `${x.title} ${x.versionNumber}`);
-      if (hold) await db.insert(serverHold).values({ serverId: row.id, source: src, projectId, createdBy: user.id }).onConflictDoNothing();
-      await record({ teamId, userId: user.id, kind: "changes", action: r.replaced.length ? "更新" : "入れる", target: row.name,
-        detail: `${r.title} ${r.versionNumber}(${SOURCE_LABEL[src]})${hold ? "・版を選んだので更新を止めました" : ""}${r.deps.length ? `\n前提: ${r.deps.map((d) => `${d.title} ${d.ok ? d.detail : `(入れられません: ${d.detail})`}`).join("、")}` : ""}` });
-      return { ...r, held: hold };
+      const { info, run } = await prepareInstall(headers, id, projectId, source, versionId, kind, unsupported);
+      return jobService(deps).track(info, run, installDetail);
+    },
+
+    /**
+     * install と同じことを裏で動かし、すぐに処理の ID を返す(画面を閉じても最後まで入れる。様子は上のバーの「処理」で見られる)。
+     * 確かめ(権限・版)はここで行い、合わなければすぐエラーにする。title は処理の一覧に出す名前(画面が知っているとき)
+     */
+    async installStart(headers: Headers, id: string, projectId: string, source = "modrinth", versionId?: string, kind?: string, unsupported = false, title = "") {
+      const { info, run } = await prepareInstall(headers, id, projectId, source, versionId, kind, unsupported, title);
+      return { jobId: await jobService(deps).start(info, run, installDetail) };
     },
 
     /** 前の版に戻す(更新で入れ替えた、いちばん新しい前の版を入れ直す)。戻したものは「更新を止める」にする */

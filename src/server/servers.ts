@@ -544,6 +544,12 @@ export function serverService(deps: Deps) {
       const { teamId, user } = who;
       const { row, client, remoteId } = await serverOf(deps, who, id);
       statusMemo.delete(`${teamId}:${id}`); // 操作の前後で状態が変わる(続けて読む画面には、取り直した結果を返す)
+      // Wings は電源の操作を 1 台に 1 つずつしか受け付けない。止めている途中に起動・再起動を送ると、受け付けた(204)と返したうえで
+      // コンソールに「another power action is currently being processed」とだけ出して何もしないので、先に断って理由を出す(強制停止は通す。Pterodactyl のサーバーだけ)
+      if ((signal === "start" || signal === "restart") && row.kind === "ptero") {
+        const st = await client.resources(remoteId).then((r) => r.state, () => "");
+        if (st === "stopping") throw new HttpError(409, "サーバーを止めている途中です。止まってから、もう一度押してください(止まらないときは「強制停止」)");
+      }
       await remote(() => client.power(remoteId, signal));
       await record({ teamId, userId: user.id, kind: "power", action: POWER_LABEL[signal], target: row.name });
     },

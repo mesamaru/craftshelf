@@ -76,6 +76,7 @@ export function JobDetail({ j, onClose }: { j: Job; onClose: () => void }) {
         {j.finishedAt && <div className="row"><span className="mid"><span className="sub">終わった時刻</span><span>{time(j.finishedAt)}</span></span></div>}
         {took(j) && <div className="row"><span className="mid"><span className="sub">かかった時間</span><span>{took(j)}</span></span></div>}
         {j.state === "running" && j.progressDone != null && <div className="row"><span className="mid"><span className="sub">途中経過</span><Progress j={j} /></span></div>}
+        {j.state === "failed" && j.progressNote && <div className="row"><span className="mid"><span className="sub">止まった段階</span><span className="wrap" translate="no">{j.progressNote}</span></span></div>}
       </section>
       <div className="gtitle">{j.state === "failed" ? "失敗した理由" : "結果"}</div>
       <section className="group">

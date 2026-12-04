@@ -266,7 +266,7 @@ def _v03_job(job, version):
 def api_system_v03_switch():
     """v03 の指定した版に切り替える(ダウンロードして確かめ、再起動する)。"""
     version = str((request.get_json(silent=True) or {}).get("version") or "")
-    if not re.fullmatch(r"03\.\d{2}\.\d{2}", version):
+    if not re.fullmatch(v03switch.VERSION_RE, version):
         raise ApiError("版の形が違います")
     reason = v03switch.unsupported()
     if reason:

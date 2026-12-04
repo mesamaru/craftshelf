@@ -222,3 +222,16 @@ def test_gunicorn_conf_reloads_v03switch(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))  # v03 に切り替えていないので、乗り換えない
     runpy.run_path(str(Path(__file__).resolve().parent.parent / "gunicorn.conf.py"))
     assert sys.modules["v03switch"] is not stale and hasattr(sys.modules["v03switch"], "preflight")
+
+
+def test_pick_releases_new_version_form():
+    """0.04.00 からの新しい形(v0.xx.xx・dev-v0.xx.xx)も拾い、旧の 03.xx.xx より新しいものとして並べる。"""
+    def rel(tag, v):
+        return {"tag_name": tag, "assets": [{"name": f"craftshelf-v03-{v}.tar.gz", "browser_download_url": f"https://x/{tag}.tgz"},
+                                            {"name": "SHA256SUMS", "browser_download_url": "https://x/s"}]}
+    got = v03switch.pick_releases([rel("v03.99.03", "03.99.03"), rel("dev-v0.04.48", "0.04.48"), rel("v0.04.49", "0.04.49"), rel("v02.26.00", "02.26.00")])
+    assert [(r["version"], r["stable"]) for r in got] == [("0.04.49", True), ("0.04.48", False), ("03.99.03", True)]
+    assert v03switch.version_key("0.04.00") > v03switch.version_key("03.99.03")
+    import re
+    assert re.fullmatch(v03switch.VERSION_RE, "0.04.49") and re.fullmatch(v03switch.VERSION_RE, "03.99.03")
+    assert not re.fullmatch(v03switch.VERSION_RE, "02.26.00")

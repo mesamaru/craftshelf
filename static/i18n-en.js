@@ -33,6 +33,7 @@ window.CS_EN = {
   "次の大きなバージョン(v03)の開発版です。利用者・パスワード・二段階認証・Pterodactyl の設定とサーバーを取り込みます(ライブラリ・セット・フォルダのサーバーはまだです)。v02 のデータは書き換えないので、v03 の「アカウント」→「パネルのバージョン」→「イメージの版に戻す」で v02 に戻れます。Docker は restart の設定(unless-stopped など)が要ります。": "Development builds of the next major version (v03). Users, passwords, two-factor authentication and the Pterodactyl settings and servers are imported (the library, sets and folder servers are not yet). Your v02 data is not changed, so you can return to v02 from v03 via Account → Panel version → Return to the image version. Docker needs a restart policy (such as unless-stopped).",
   "開発中の版なので、使えない機能や不具合があります。切り替える前にいまのデータを退避し、ダウンロード(約 60 MB)のあと再起動します。v02 のデータは書き換えません。": "This is a development build, so some features are missing and there may be bugs. Your current data is backed up first, then it downloads (about 60 MB) and restarts. Your v02 data is not changed.",
   "インストーラー版は、まだ v03 に対応していません(Docker で試せます)": "The installer version does not support v03 yet (you can try it with Docker)",
+  "インストーラー版は、パネルからは v03 に切り替えられません。v03 のインストーラー版(GitHub のリリース v0.xx.xx の craftshelf-v03-…-win-x64.zip などの配布物)を入れると、v02 のデータを取り込んで起動します": "The installer version can't switch to v03 from the panel. Install the v03 package (craftshelf-v03-…-win-x64.zip etc. on the GitHub release v0.xx.xx); it imports your v02 data on first start",
   "v03 への切り替えは、Linux(Docker・install.sh)で動かしているときだけできます": "Switching to v03 is only possible on Linux (Docker or install.sh)",
   // ---- 長い説明文 ----
   // ---- ダッシュボードの編集 ----

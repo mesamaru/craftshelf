@@ -111,3 +111,41 @@ describe("パネルが取り込みを断ったとき", () => {
     expect(uploads.length).toBe(before);
   });
 });
+
+// Wings が取ってこられなかったとき(パネルは HTTP 500 と、Wings の理由を errors[].detail で返す)
+describe("サーバー(Wings)が取り込みに失敗したとき", () => {
+  const WINGS_ERR = "failed to download file: dial tcp: lookup cdn.modrinth.com: no such host";
+  let pulls500 = 0;
+  const fail500: FetchLike = async (url, init) => {
+    const u = new URL(url);
+    if (u.host === "p500.example.com" && u.pathname.endsWith("/files/pull")) {
+      pulls500++;
+      return Response.json({ errors: [{ code: "DaemonConnectionException", status: "500", detail: WINGS_ERR }] }, { status: 500 });
+    }
+    if (u.host === "p500.example.com") return fake(url.replace("p500.example.com", "relay.example.com"), init);
+    return fake(url, init);
+  };
+
+  it("今回だけ、このアプリが取ってきて送る(断られたとは覚えない)", async () => {
+    const c = pteroClient("https://p500.example.com", KEY, fail500);
+    const before = uploads.length;
+    await c.pull("abcd1234", "https://cdn.modrinth.com/data/AAAAAAAA/x.jar", "plugins", "a5.jar", sha512(jar("a")));
+    expect(uploads.at(-1)).toMatchObject({ directory: "plugins", name: "a5.jar", text: "jar:a" });
+    await c.pull("abcd1234", "https://cdn.modrinth.com/data/BBBBBBBB/x.jar", "plugins", "b5.jar", sha512(jar("b")));
+    expect(pulls500).toBe(2); // 次も、まずパネルに取り込ませる
+    expect(uploads.length).toBe(before + 2);
+  });
+
+  it("送るのも失敗したら、Wings の理由とこちらの理由の両方を出す", async () => {
+    const c = pteroClient("https://p500.example.com", KEY, fail500);
+    await expect(c.pull("abcd1234", "https://cdn.modrinth.com/data/CCCCCCCC/x.jar", "plugins", "c5.jar", sha512(jar("c"))))
+      .rejects.toThrow(`サーバー(Wings)に取り込ませると失敗し(HTTP 500: ${WINGS_ERR})、このアプリが取ってきて送るのも失敗しました: 取ってきたファイルが配布元の記録と合わない`);
+  });
+
+  it("ほかの操作のエラーにも、パネルが返した理由を付ける", async () => {
+    const c = pteroClient("https://p500.example.com", KEY, async () => Response.json({ errors: [{ code: "X", status: "500", detail: "disk is full" }] }, { status: 500 }));
+    await expect(c.servers()).rejects.toThrow("Pterodactyl からエラーが返りました(HTTP 500: disk is full)");
+    const html = pteroClient("https://p500.example.com", KEY, async () => new Response("<html>oops</html>", { status: 500 }));
+    await expect(html.servers()).rejects.toThrow(/^Pterodactyl からエラーが返りました\(HTTP 500\)$/);
+  });
+});

@@ -16,6 +16,8 @@ const HOOK = "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmn
 const sent: { url: string; body: { content: string; allowed_mentions: unknown } }[] = [];
 let discordDown = false;
 
+let panelState = "offline";
+let powers = 0;
 const fake: FetchLike = async (url, init) => {
   const u = new URL(url);
   const json = (b: unknown, status = 200) => Response.json(b, { status });
@@ -28,7 +30,8 @@ const fake: FetchLike = async (url, init) => {
   if (u.host !== "panel.example.com") throw new Error("想定外の接続先: " + url);
   if ((init?.headers as Record<string, string>)?.Authorization !== `Bearer ${KEY}`) return json({}, 401);
   if (u.pathname === "/api/client") return json({ data: [{ attributes: { identifier: "abcd1234", name: "ロビー" } }], meta: { pagination: { total_pages: 1 } } });
-  if (u.pathname.endsWith("/power")) return new Response(null, { status: 204 });
+  if (u.pathname.endsWith("/power")) { powers++; return new Response(null, { status: 204 }); }
+  if (u.pathname.endsWith("/resources")) return json({ attributes: { current_state: panelState, resources: {} } });
   return json({}, 404);
 };
 
@@ -86,6 +89,18 @@ describe("Discord への通知", () => {
     discordDown = true;
     expect((await ev.notifySettings(owner)).webhook).toBeNull(); // つながらなければ null
     discordDown = false;
+  });
+
+  it("止めている途中の起動・再起動は、Wings に送らずに理由を返す(強制停止・停止は送る)", async () => {
+    panelState = "stopping";
+    const before = powers;
+    await expect(servers.power(editor, id, "restart")).rejects.toThrow("サーバーを止めている途中です");
+    await expect(servers.power(editor, id, "start")).rejects.toThrow("サーバーを止めている途中です");
+    expect(powers).toBe(before);
+    await servers.power(editor, id, "kill");
+    await servers.power(editor, id, "stop");
+    expect(powers).toBe(before + 2);
+    panelState = "offline";
   });
 
   it("選んだ種類だけを送り、メンションはさせない", async () => {

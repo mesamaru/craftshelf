@@ -18,6 +18,28 @@ import { BUILD_HOSTS } from "../lib/software";
 
 export class PteroError extends Error {}
 
+/**
+ * Pterodactyl が返したエラーの中身(`{"errors":[{"code","status","detail"}]}` の detail か code。Wings のエラーはパネルが detail に入れて返す)。
+ * 読めなければ ""。画面に出すので 1 行・300 字までにする
+ */
+export async function errorDetail(res: Response): Promise<string> {
+  try {
+    const text = (await res.text()).slice(0, 20_000);
+    let out = "";
+    try {
+      const d = JSON.parse(text) as { errors?: { code?: unknown; detail?: unknown }[]; error?: unknown; message?: unknown };
+      const list = Array.isArray(d?.errors) ? d.errors : [];
+      out = list.map((e) => String(e?.detail || e?.code || "")).filter(Boolean).join(" / ") || String(d?.error || d?.message || "");
+    } catch {
+      out = /^\s*</.test(text) ? "" : text; // HTML のエラーページは出さない
+    }
+    out = out.replace(/\s+/g, " ").trim();
+    return out.length > 300 ? `${out.slice(0, 300)}…` : out;
+  } catch {
+    return "";
+  }
+}
+
 export type RemoteServer = { identifier: string; name: string; node: string; description: string };
 export type RemoteFile = { name: string; size: number; isFile: boolean; modifiedAt: string; link?: boolean };
 export type Allocation = { ip: string; alias: string; port: number; notes: string; isDefault: boolean };
@@ -228,7 +250,8 @@ export function pteroClient(baseUrl: string, apiKey: string, fetch: FetchLike, v
     if (res.status === 404) throw new PteroError("サーバーが見つかりません");
     if (res.status === 409) throw new PteroError("サーバーが処理中のため操作できません(インストール中・移行中など)");
     if (res.status === 429) throw new PteroError("Pterodactyl へのリクエストが多すぎます。しばらく待ってからお試しください");
-    throw new PteroError(`Pterodactyl からエラーが返りました(HTTP ${res.status})`);
+    const why = await errorDetail(res);
+    throw new PteroError(`Pterodactyl からエラーが返りました(HTTP ${res.status}${why ? `: ${why}` : ""})`);
   }
   async function send(method: string, path: string, body: unknown, timeoutMs: number): Promise<Response> {
     try {
@@ -313,9 +336,20 @@ export function pteroClient(baseUrl: string, apiKey: string, fetch: FetchLike, v
       try {
         await req("POST", srv(ident) + "/files/pull", { url, directory, filename, use_header: false, foreground: true });
       } catch (e) {
-        if (e instanceof PteroError && /HTTP 4\d\d/.test(e.message)) {
+        if (!(e instanceof PteroError)) throw e;
+        // 4xx: パネルが取り込みを断った(設定で止めている・古いパネル)。しばらくは聞かずに、このアプリが取ってきて送る
+        if (/HTTP 4\d\d/.test(e.message)) {
           noPull.set(memoKey, Date.now() + PULL_RELAY.refusedMs);
           return relay(ident, url, directory, filename, hash);
+        }
+        // 5xx: Wings が取ってこられなかった(Wings から配布元へつながらない・名前を引けないなど)。今回だけ、このアプリが取ってきて送る
+        if (/HTTP 5\d\d/.test(e.message)) {
+          try {
+            return await relay(ident, url, directory, filename, hash);
+          } catch (r) {
+            if (!(r instanceof PteroError)) throw r;
+            throw new PteroError(`サーバー(Wings)に取り込ませると失敗し${e.message.replace(/^Pterodactyl からエラーが返りました/, "")}、このアプリが取ってきて送るのも失敗しました: ${r.message}`);
+          }
         }
         throw e;
       }
@@ -374,7 +408,10 @@ export function pteroClient(baseUrl: string, apiKey: string, fetch: FetchLike, v
         throw new PteroError("Pterodactyl のノード(Wings)につながりません(ノードが動いているか、パネルのノードの設定を確かめてください)");
       }
       forgetReads(serverKey(ident)); // Wings へ直接送ったので、req では捨てられない
-      if (!res.ok) throw new PteroError(`ファイルを送れませんでした(HTTP ${res.status})`);
+      if (!res.ok) {
+        const why = await errorDetail(res);
+        throw new PteroError(`ファイルを送れませんでした(HTTP ${res.status}${why ? `: ${why}` : ""})`);
+      }
     },
     // ファイルの中身(jar などのバイナリ)。ダウンロード用の URL を受け取り、Wings から読む
     async readBytes(ident: string, file: string, maxBytes: number): Promise<Uint8Array> {

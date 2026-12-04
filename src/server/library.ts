@@ -602,11 +602,18 @@ export function modTools(deps: Deps) {
 
     step(1, `${file.filename} をサーバーへ送っています`);
     // アップロードしたものは、保存先から読んでサーバーに送る。配布元のものは、サーバーに直接取り込ませる(パネルが断れば、このアプリが取ってきて送る)
-    if (file.upload) {
-      // 一時フォルダに少しずつ写してから送る(1 GB の jar もメモリに全部を載せない)
-      await files.withTemp(teamId, file.upload, (path) => remote(() => client.upload(remoteId, dir, file.filename, path)));
-    } else {
-      await remote(() => client.pull(remoteId, file.url, dir, file.filename, file.sha512));
+    // 失敗したら、どの段階・どのファイル・どこへ送ろうとしたかを理由の前に付ける(処理の詳細・操作の記録に出る)
+    const sending = `${file.filename} を ${dir || "/"} へ${file.upload ? "送る" : "取り込ませる"}ところで失敗しました`;
+    try {
+      if (file.upload) {
+        // 一時フォルダに少しずつ写してから送る(1 GB の jar もメモリに全部を載せない)
+        await files.withTemp(teamId, file.upload, (path) => remote(() => client.upload(remoteId, dir, file.filename, path)));
+      } else {
+        await remote(() => client.pull(remoteId, file.url, dir, file.filename, file.sha512));
+      }
+    } catch (e) {
+      if (isHttpError(e)) throw new HttpError(e.status, `${sending}: ${e.message}`);
+      throw e;
     }
 
     if (stale.length) {
@@ -1023,7 +1030,15 @@ export function libraryService(deps: Deps) {
     const name = (title || item?.title || have?.title || "").slice(0, 100);
     const info = { teamId, userId: user.id, serverId: row.id, action: have ? "更新する" : "入れる", target: name };
     const run = async () => {
-      const r = await installInto(teamId, user.id, { row, client, remoteId }, p, src, projectId, { ...(file ? { file } : {}), steps: true });
+      let r: Awaited<ReturnType<typeof installInto>>;
+      try {
+        r = await installInto(teamId, user.id, { row, client, remoteId }, p, src, projectId, { ...(file ? { file } : {}), steps: true });
+      } catch (e) {
+        // 失敗も操作の記録に残す(理由はそのまま。処理の詳細にも同じものが出る)
+        await record({ teamId, userId: user.id, kind: "changes", also: ["errors"], action: have ? "更新できませんでした" : "入れられませんでした", target: row.name,
+          detail: `${name || projectId}(${SOURCE_LABEL[src]})\n${e instanceof Error ? e.message : String(e)}` }).catch(() => {});
+        throw e;
+      }
       if (hold) await db.insert(serverHold).values({ serverId: row.id, source: src, projectId, createdBy: user.id }).onConflictDoNothing();
       await record({ teamId, userId: user.id, kind: "changes", action: r.replaced.length ? "更新" : "入れる", target: row.name,
         detail: `${r.title} ${r.versionNumber}(${SOURCE_LABEL[src]})${hold ? "・版を選んだので更新を止めました" : ""}${r.deps.length ? `\n前提: ${r.deps.map((d) => `${d.title} ${d.ok ? d.detail : `(入れられません: ${d.detail})`}`).join("、")}` : ""}` });

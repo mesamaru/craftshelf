@@ -7,7 +7,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebStream } from "node:stream/web";
 import { and, desc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
-import { ITEM_TYPES, MC_VERSION, PLATFORMS, type Platform, isItemType, isPlatform, mcClean } from "~/lib/platforms";
+import { ITEM_TYPES, MC_VERSION, PLATFORMS, type Platform, isItemType, isPlatform, mcClean, pluginSideOf } from "~/lib/platforms";
 import { addonSetItem, backupSchedule, libraryFile, libraryItem, storageTarget, installedMod, server, serverProfile, teamOption, worldBackup } from "./db/schema";
 import { CF_HOSTS } from "./curseforge";
 import { eventService } from "./events";
@@ -577,8 +577,11 @@ export function uploadService(deps: Deps) {
       const { row, client, remoteId } = await serverOf(deps, who, serverId);
       const [p] = await db.select().from(serverProfile).where(eq(serverProfile.serverId, row.id));
       if (!p || !isPlatform(p.platform)) throw new HttpError(400, "先にサーバーの種類を選んでください");
-      // .zip はワールドのデータパック(<level-name>/datapacks/)
-      const dir = /\.zip(\.disabled)?$/i.test(filename) ? `${await remote(() => worldOf(client, remoteId))}/datapacks` : PLATFORMS[p.platform].dir;
+      // .zip はワールドのデータパック(<level-name>/datapacks/)。Mod とプラグインの両方を入れられるサーバーは、plugins/ にあればプラグイン
+      const side = pluginSideOf(p.platform);
+      const zip = /\.zip(\.disabled)?$/i.test(filename);
+      const place = side && !zip && (await remote(() => client.listFiles(remoteId, PLATFORMS[side].dir)).catch(() => [])).some((f) => f.isFile && f.name === filename) ? "plugin" : "";
+      const dir = zip ? `${await remote(() => worldOf(client, remoteId))}/datapacks` : place && side ? PLATFORMS[side].dir : PLATFORMS[p.platform].dir;
       // 一時フォルダに少しずつ書いてから取り込む(大きい jar をメモリに載せない)
       const tmp = tempPath("server");
       let r;
@@ -588,7 +591,7 @@ export function uploadService(deps: Deps) {
       } finally {
         rmSync(tmp, { force: true });
       }
-      const values = { serverId: row.id, source: "upload", projectId: r.projectId, versionId: r.fileId, versionNumber: r.version || filename, title: r.title, filename, installedBy: who.user.id, installedAt: new Date() };
+      const values = { serverId: row.id, source: "upload", projectId: r.projectId, versionId: r.fileId, versionNumber: r.version || filename, title: r.title, filename, kind: place, installedBy: who.user.id, installedAt: new Date() };
       await db.insert(installedMod).values({ id: randomUUID(), ...values }).onConflictDoUpdate({ target: [installedMod.serverId, installedMod.filename], set: values });
       return r;
     },

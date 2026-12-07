@@ -11,11 +11,18 @@ export const PLATFORMS = {
   forge: { label: "Forge", dir: "mods", type: "mod", loaders: ["forge"] },
   neoforge: { label: "NeoForge", dir: "mods", type: "mod", loaders: ["neoforge"] },
   sponge: { label: "Sponge", dir: "mods", type: "plugin", loaders: ["sponge"] },
+  // Mod とプラグインの両方を入れられるサーバー(ハイブリッド)。Mod は mods/、プラグインは plugins/ に入れる。plugins = プラグインを探すときの種類
+  forge_bukkit: { label: "Forge + プラグイン(Mohist・Arclight など)", dir: "mods", type: "mod", loaders: ["forge"], plugins: "paper" },
+  neoforge_bukkit: { label: "NeoForge + プラグイン(Youer・Arclight など)", dir: "mods", type: "mod", loaders: ["neoforge"], plugins: "paper" },
+  fabric_bukkit: { label: "Fabric + プラグイン(Banner・Arclight など)", dir: "mods", type: "mod", loaders: ["fabric"], plugins: "paper" },
 } as const;
 
 export type Platform = keyof typeof PLATFORMS;
 export const PLATFORM_IDS = Object.keys(PLATFORMS) as Platform[];
 export const isPlatform = (v: unknown): v is Platform => typeof v === "string" && v in PLATFORMS;
+/** Mod とプラグインの両方を入れられるサーバー(Mohist・Youer など)なら、プラグインを探す・入れるときの種類(plugins/ に入れる)。それ以外は null */
+export const pluginSideOf = (platform: unknown): Platform | null =>
+  isPlatform(platform) && "plugins" in PLATFORMS[platform] ? (PLATFORMS[platform] as { plugins: Platform }).plugins : null;
 
 // ライブラリのアイテムの種類(03.58.00 から、v02 と同じくデータパック・リソースパック・シェーダー・Modパックも)
 export const ITEM_TYPES = { plugin: "プラグイン", mod: "Mod", datapack: "データパック", resourcepack: "リソースパック", shader: "シェーダー", modpack: "Modパック" } as const;
@@ -24,9 +31,15 @@ export type ItemType = keyof typeof ITEM_TYPES;
 export const SHADER_LOADERS = { iris: "Iris", optifine: "OptiFine", canvas: "Canvas" } as const;
 export const ITEM_TYPE_IDS = Object.keys(ITEM_TYPES) as ItemType[];
 export const isItemType = (v: unknown): v is ItemType => typeof v === "string" && v in ITEM_TYPES;
-/** サーバーに入れられる種類: サーバーの種類のもの(プラグイン・Mod)と、ワールドのあるサーバー(プロキシ以外)ならデータパック(<level-name>/datapacks/) */
+/** Mod の側の種類(ハイブリッドのサーバーは、その Mod の作り。forge_bukkit → forge。サーバー本体とアドオンの種類が同じ系統かを比べる) */
+export const modSideOf = (platform: Platform): string => (pluginSideOf(platform) ? PLATFORMS[platform].loaders[0] : platform);
+/**
+ * サーバーに入れられる種類: サーバーの種類のもの(プラグイン・Mod)と、Mod とプラグインの両方を入れられるサーバーならプラグインも、
+ * ワールドのあるサーバー(プロキシ以外)ならデータパック(<level-name>/datapacks/)
+ */
 export const kindsOf = (platform: unknown): ItemType[] =>
-  isPlatform(platform) ? [PLATFORMS[platform].type, ...(platform === "velocity" || platform === "bungeecord" ? [] : ["datapack" as const])] : [];
+  isPlatform(platform) ? [PLATFORMS[platform].type, ...(pluginSideOf(platform) ? ["plugin" as const] : []),
+    ...(platform === "velocity" || platform === "bungeecord" ? [] : ["datapack" as const])] : [];
 
 // 例 1.21.1・1.20・1.8.9、年ごとの新しい番号の 26.3・26.3.1
 export const MC_VERSION = /^(1\.\d{1,2}|\d{2}\.\d{1,2})(\.\d{1,2})?$/;

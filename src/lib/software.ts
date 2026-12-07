@@ -15,12 +15,14 @@ export const SOFTWARE = {
   bungeecord: { label: "BungeeCord", platform: "bungeecord", auto: true, proxy: true, page: "https://hub.spigotmc.org/jenkins/job/BungeeCord/" },
   fabric: { label: "Fabric", platform: "fabric", auto: true, page: "https://fabricmc.net/use/server/" },
   vanilla: { label: "Vanilla", platform: null, auto: true, page: "https://www.minecraft.net/en-us/download/server" },
-  mohist: { label: "Mohist", platform: "forge", auto: true, page: "https://mohistmc.com/download" },
+  mohist: { label: "Mohist", platform: "forge_bukkit", auto: true, page: "https://mohistmc.com/download" },
   sponge: { label: "SpongeVanilla", platform: "sponge", auto: true, page: "https://spongepowered.org/downloads/spongevanilla" },
   forge: { label: "Forge", platform: "forge", auto: false, page: "https://files.minecraftforge.net/" },
   neoforge: { label: "NeoForge", platform: "neoforge", auto: false, page: "https://neoforged.net/" },
   quilt: { label: "Quilt", platform: "quilt", auto: false, page: "https://quiltmc.org/en/install/server/" },
-  arclight: { label: "Arclight", platform: "forge", auto: false, page: "https://github.com/IzzelAliz/Arclight/releases" },
+  arclight: { label: "Arclight", platform: "forge_bukkit", auto: false, page: "https://github.com/IzzelAliz/Arclight/releases" },
+  youer: { label: "Youer", platform: "neoforge_bukkit", auto: false, page: "https://mohistmc.com/download" },
+  banner: { label: "Banner", platform: "fabric_bukkit", auto: false, page: "https://mohistmc.com/download" },
   spigot: { label: "Spigot", platform: "spigot", auto: false, page: "https://www.spigotmc.org/wiki/buildtools/" },
 } as const satisfies Record<string, { label: string; platform: Platform | null; auto: boolean; proxy?: boolean; page: string }>;
 

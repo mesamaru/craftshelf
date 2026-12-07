@@ -7,7 +7,7 @@ import { localSettings, listServers, removeServer, renameServer, serverAssignmen
 import { copyServer, setAutoUpdate, setBackupConfig } from "./sets-api";
 import { detectSoftware, installSoftware, rollbackSoftware, setSoftware, softwareBuilds, softwareInfo, updateSoftware } from "./software-api";
 import { SOFTWARE, SOFTWARE_IDS } from "./software";
-import { PLATFORMS, PLATFORM_IDS } from "./platforms";
+import { PLATFORMS, PLATFORM_IDS, kindsOf, pluginSideOf } from "./platforms";
 import { createWorldBackup } from "./worlds-api";
 import { getServerSchedule, setServerSchedule } from "./schedule-api";
 import { ApplyResults } from "./apply-results";
@@ -73,6 +73,10 @@ export function SettingsRows({ server, perms, soft, version, onOpen }: { server:
     </Row>
   );
   const p = server.profile;
+  // サーバー本体が Mod とプラグインの両方を入れられるもの(Mohist・Youer など)なのに、アドオンの種類が Mod だけのとき(0.04.51 までに決めたもの)
+  const softPlatform = soft && typeof soft === "object" && soft.software in SOFTWARE ? SOFTWARE[soft.software as keyof typeof SOFTWARE].platform : null;
+  const hybridHint = p && soft && typeof soft === "object" && softPlatform && pluginSideOf(softPlatform) && !pluginSideOf(p.platform)
+    ? `サーバー本体は ${soft.label} です。プラグインも入れるには、アドオンの種類を「${PLATFORMS[softPlatform].label}」にしてください` : "";
   return (
     <>
       <section className="group">
@@ -95,7 +99,7 @@ export function SettingsRows({ server, perms, soft, version, onOpen }: { server:
               }} />
           </label>
         ) : <div className="row"><span className="mid"><span className="ttl">自動更新</span></span><span className="trail">{server.autoUpdate ? "オン" : "オフ"}</span></div>)}
-        {p && PLATFORMS[p.platform as keyof typeof PLATFORMS]?.type === "plugin" && perms.edit && (
+        {p && kindsOf(p.platform).includes("plugin") && perms.edit && (
           <label className="row">
             <span className="mid"><span className="ttl">設定フォルダを退避する</span><span className="sub">プラグインを入れ替える・外すとき、設定フォルダを残して元に戻せるようにする</span></span>
             <input type="checkbox" className="switch" checked={server.backupConfig} disabled={busy} aria-label="設定フォルダを退避する"
@@ -105,7 +109,10 @@ export function SettingsRows({ server, perms, soft, version, onOpen }: { server:
         {p && schedule && (perms.update || schedule.mode !== "off") && row("schedule", "更新の予約", scheduleText(schedule))}
         {local && row("control", "起動・停止・RCON", CONTROL_LABEL[control] ?? "確かめています…")}
         {perms.admin && members !== null && row("members", "割り当てるメンバー", `${members} 人`)}
-        {row("profile", "アドオンの種類とバージョン", p ? `${PLATFORMS[p.platform as keyof typeof PLATFORMS]?.label ?? p.platform} · ${p.mcVersion || "指定なし"} · ${PLATFORMS[p.platform as keyof typeof PLATFORMS]?.dir ?? "plugins"}/` : "未設定")}
+        {row("profile", "アドオンの種類とバージョン", p ? `${PLATFORMS[p.platform as keyof typeof PLATFORMS]?.label ?? p.platform} · ${p.mcVersion || "指定なし"} · ${PLATFORMS[p.platform as keyof typeof PLATFORMS]?.dir ?? "plugins"}/${pluginSideOf(p.platform) ? "・plugins/" : ""}` : "未設定")}
+        {hybridHint && perms.update && (
+          <button className="row link" type="button" onClick={() => onOpen("profile")}>{hybridHint}</button>
+        )}
         {p && perms.edit && others > 0 && row("promote", "検証用から本番へ反映", "このサーバーの構成をほかのサーバーへ")}
       </section>
       {error && <p className="error" role="alert">{error}</p>}

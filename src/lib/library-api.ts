@@ -9,7 +9,7 @@ const sid = z.string().min(1).max(64);
 const source = z.enum(["modrinth", "spigot", "curseforge", "hangar", "upload"]).default("modrinth");
 // 種類(ライブラリ)と、サーバーに入れるときの種類(データパックだけ。ほかはサーバーの種類のもの)
 const type = z.enum(["plugin", "mod", "datapack", "resourcepack", "shader", "modpack"]);
-const kind = z.enum(["datapack"]).optional();
+const kind = z.enum(["datapack", "plugin"]).optional(); // plugin は、Mod とプラグインの両方を入れられるサーバーのプラグイン
 
 export const serverDetail = createServerFn({ method: "GET" })
   .validator(z.object({ id: sid }))

@@ -12,7 +12,7 @@ const GAME = 432; // Minecraft
 const CLASS: Record<ItemType, number> = { mod: 6, plugin: 5, resourcepack: 12, modpack: 4471, shader: 6552, datapack: 6945 };
 const PATH: Record<ItemType, string> = { mod: "mc-mods", plugin: "bukkit-plugins", resourcepack: "texture-packs", modpack: "modpacks", shader: "shaders", datapack: "data-packs" };
 // サーバーの種類 → CurseForge の modLoaderType(プラグインは分けない)
-const LOADER_TYPE: Partial<Record<string, number>> = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 };
+const LOADER_TYPE: Partial<Record<string, number>> = { forge: 1, fabric: 4, quilt: 5, neoforge: 6, forge_bukkit: 1, neoforge_bukkit: 6, fabric_bukkit: 4 }; // _bukkit はハイブリッドのサーバーの Mod の側
 const RELEASE_TYPE = ["", "release", "beta", "alpha"];
 export const CF_ID = /^\d{1,9}$/;
 export const CF_HOSTS = ["edge.forgecdn.net", "mediafilez.forgecdn.net"];

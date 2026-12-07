@@ -77,7 +77,7 @@ export function setService(deps: Deps) {
       const now = present.get(`${it.source}:${it.projectId}`);
       if (!isItemSource(it.source) || (!now && mode === "update")) continue; // update は入っているものだけ
       // データパックはワールドの datapacks に。サーバーの種類と違うもの・リソースパックなどは入れない
-      const p = now ? fileProfile(server, now.filename) : profileFor(server, it.projectType);
+      const p = now ? fileProfile(server, now.filename, now.kind) : profileFor(server, it.projectType);
       if (!p) {
         const what = isItemType(it.projectType) ? ITEM_TYPES[it.projectType] : it.projectType;
         out.push({ title: it.title, status: "skipped", detail: `${what}${what === "Mod" ? " " : ""}なので、${PLATFORMS[server.platform].label} のサーバーには入れません` });
@@ -141,7 +141,7 @@ export function setService(deps: Deps) {
     records: (typeof installedMod.$inferSelect)[], keep: Set<string>, out: ApplyResult[]) {
     for (const r of records.filter((x) => !keep.has(`${x.source}:${x.projectId}`))) {
       try {
-        await removeFrom(target, p, userId, r.filename);
+        await removeFrom(target, p, userId, r.filename, r.kind);
         out.push({ title: r.title, status: "removed", detail: r.filename });
       } catch (e) {
         if (!isHttpError(e)) throw e;
@@ -187,7 +187,7 @@ export function setService(deps: Deps) {
         continue;
       }
       try {
-        const q = fileProfile(p, s.filename); // データパックはワールドの datapacks に
+        const q = fileProfile(p, s.filename, s.kind); // データパックはワールドの datapacks に、ハイブリッドのサーバーのプラグインは plugins/ に
         // そろえる元と同じ版を、このサーバーの種類・バージョンに合うときだけ入れる。SpigotMC はいちばん新しい版だけ
         const file = s.source === "spigot" ? await latestFile(s.source, s.projectId, q, teamId)
           : (await versionsOf(s.source, s.projectId, q, teamId)).some((v) => v.versionId === s.versionId) ? await fileById(s.source, s.projectId, s.versionId, teamId, q.platform) : null;

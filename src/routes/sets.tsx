@@ -47,9 +47,9 @@ function Sets() {
   const edit = can({ library: ["edit"] });
   const [local, setLocal] = useState(false); // zip は保存した版から作るので、自分用の版だけ
   const [sheet, setSheet] = useState<"" | "new" | "schedule">("");
-  const [open, setOpen] = useState("");
+  const [open, setOpen] = useState({ id: "", apply: false }); // apply = 「サーバーに入れる」で開いた(入れる先とボタンを上に出す)
   useEffect(() => { sharedLocalEnabled().then(setLocal, () => setLocal(false)); }, []);
-  const opened = sets.find((s) => s.id === open);
+  const opened = sets.find((s) => s.id === open.id);
 
   return (
     <main className="page fill">
@@ -73,9 +73,9 @@ function Sets() {
         <section className="card glass empty"><span className="big" aria-hidden="true">🧺</span><p>まだセットがありません</p>{edit && <Btn kind="tint" onClick={() => setSheet("new")}>最初のセットを作る</Btn>}</section>
       )}
       <div className="cards">
-        {sets.map((s) => <SetCard key={s.id} set={s} edit={edit} local={local} onOpen={() => setOpen(s.id)} onChange={reload} />)}
+        {sets.map((s) => <SetCard key={s.id} set={s} edit={edit} local={local} onOpen={(apply) => setOpen({ id: s.id, apply })} onChange={reload} />)}
       </div>
-      {opened && <SetSheet set={opened} catalog={catalog} elsewhere={new Map(sets.filter((x) => x.id !== opened.id).flatMap((x) => x.servers.map((v) => [v.id, x.name] as const)))} edit={edit} local={local} onChange={reload} onClose={() => setOpen("")} />}
+      {opened && <SetSheet key={`${opened.id}:${open.apply}`} set={opened} apply={open.apply && edit} catalog={catalog} elsewhere={new Map(sets.filter((x) => x.id !== opened.id).flatMap((x) => x.servers.map((v) => [v.id, x.name] as const)))} edit={edit} local={local} onChange={reload} onClose={() => setOpen({ id: "", apply: false })} />}
       {sheet === "new" && (
         <Sheet title="セットを作る" onClose={() => setSheet("")}>
           <NewSet onCreated={() => { reload(); setSheet(""); }} />
@@ -89,7 +89,7 @@ function Sets() {
 
 const SHOW_ITEMS = 5;
 // セットのカード: 名前・件数・中身(版の固定 / 常に最新)・結び付けたサーバー・操作
-function SetCard({ set, edit, local, onOpen, onChange }: { set: SetRow; edit: boolean; local: boolean; onOpen: () => void; onChange: () => void }) {
+function SetCard({ set, edit, local, onOpen, onChange }: { set: SetRow; edit: boolean; local: boolean; onOpen: (apply: boolean) => void; onChange: () => void }) {
   const plan = useServerFn(zipPlan);
   const remove = useServerFn(removeSet);
   const [error, setError] = useState("");
@@ -113,14 +113,14 @@ function SetCard({ set, edit, local, onOpen, onChange }: { set: SetRow; edit: bo
                 <span className="chev" aria-hidden="true">›</span>
               </Link>
             ))}
-            {set.items.length > SHOW_ITEMS && <button type="button" className="row link" onClick={onOpen}>{`ほか ${set.items.length - SHOW_ITEMS} 件`}</button>}
+            {set.items.length > SHOW_ITEMS && <button type="button" className="row link" onClick={() => onOpen(false)}>{`ほか ${set.items.length - SHOW_ITEMS} 件`}</button>}
           </div>
         )}
         {set.servers.length > 0 && <p className="sub" translate="no">{set.servers.map((x) => x.name).join("・")}</p>}
         <div className="chips">
           {local && set.items.length > 0 && <Btn kind="tint" sm onClick={() => { downloadZip(plan, { setId: set.id }).catch((e) => setError(message(e))); }}>zip でダウンロード</Btn>}
-          {edit && <Btn sm onClick={onOpen}>サーバーに入れる</Btn>}
-          <Btn sm onClick={onOpen}>{edit ? "編集" : "開く"}</Btn>
+          {edit && <Btn sm onClick={() => onOpen(true)}>サーバーに入れる</Btn>}
+          <Btn sm onClick={() => onOpen(false)}>{edit ? "編集" : "開く"}</Btn>
           {edit && <Btn kind="red" sm onClick={async () => {
             if (!(await confirmDialog({ message: `セット「${set.name}」を消しますか?(ライブラリとサーバーはそのままです)`, ok: "消す", danger: true }))) return;
             try {
@@ -137,8 +137,9 @@ function SetCard({ set, edit, local, onOpen, onChange }: { set: SetRow; edit: bo
   );
 }
 
-// セットのシート: 中身(版の固定・外す・足す)・前提・サーバー(そろえる・入れる)
-function SetSheet({ set, catalog, elsewhere, edit, local, onChange, onClose }: { set: SetRow; catalog: Catalog; elsewhere: Map<string, string>; edit: boolean; local: boolean; onChange: () => void; onClose: () => void }) {
+// セットのシート: 中身(版の固定・外す・足す)・前提・サーバー(そろえる・入れる)。
+// apply(「サーバーに入れる」で開いたとき)は、入れる先のサーバーと「入れる」を上に、中身を下に出す
+function SetSheet({ set, catalog, elsewhere, edit, local, apply, onChange, onClose }: { set: SetRow; catalog: Catalog; elsewhere: Map<string, string>; edit: boolean; local: boolean; apply: boolean; onChange: () => void; onClose: () => void }) {
   const toggle = useServerFn(toggleSetItem);
   const plan = useServerFn(zipPlan);
   const rename = useServerFn(renameSet);
@@ -148,11 +149,14 @@ function SetSheet({ set, catalog, elsewhere, edit, local, onChange, onClose }: {
   const [error, setError] = useState("");
   const [type, setType] = useState(""); // 種類での絞り込み(空 = すべて)
   const [pinning, setPinning] = useState<string | null>(null); // 版を選ぶ欄を開いているアイテム
-  const [adding, setAdding] = useState(set.items.length === 0); // ライブラリから選ぶ欄(中身が空なら初めから開く)
+  const [adding, setAdding] = useState(!apply && set.items.length === 0); // ライブラリから選ぶ欄(中身が空なら初めから開く)
   const inSet = new Set(set.items.map((i) => i.id));
   const fits = (i: { projectType: string }) => !type || i.projectType === type;
   const addable = catalog.items.filter((i) => !inSet.has(i.id) && fits(i));
   const types = [...new Set([...set.items, ...catalog.items].map((i) => i.projectType))];
+  const [target, setTarget] = useState(""); // apply のとき: 入れる先のサーバー
+  const to = apply ? catalog.servers.find((s) => s.id === target) : undefined;
+  const ed = edit && !apply; // apply のときは、中身は見るだけ(直すのは「編集」から)
 
   const run = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
@@ -180,6 +184,7 @@ function SetSheet({ set, catalog, elsewhere, edit, local, onChange, onClose }: {
       ]} />
     ) : undefined}>
       {set.description && <p className="sub" translate="no">{set.description}</p>}
+      {apply && <ApplyToServer set={set} catalog={catalog} target={target} onTarget={setTarget} />}
       <div className="gtitle">{`中身(${set.items.length} 件)`}</div>
       {types.length > 1 && (
         <div className="chips" role="group" aria-label="種類で絞り込む">
@@ -190,36 +195,89 @@ function SetSheet({ set, catalog, elsewhere, edit, local, onChange, onClose }: {
       <section className="group">
         {set.items.length === 0 && <div className="row muted">まだ何も入っていません。{edit && catalog.items.length === 0 ? "先にライブラリに Mod・プラグインを登録すると、ここに足せます。" : ""}</div>}
         {set.items.filter(fits).map((i) => [
-          <div className="row" key={i.id}>
+          <div className={`row${to && !(to.kinds as string[]).includes(i.projectType) ? " faded" : ""}`} key={i.id}>
             <AddonIcon type={i.projectType} url={i.iconUrl} />
             <span className="mid">
               <span className="ttl" translate="no">{i.title}</span>
               <span className="sub">{sourceLabel(i.source, i.origin)} · {i.versionId ? <><b translate="no">{i.versionNumber}</b> に固定</> : "いつも新しい版"}</span>
             </span>
-            {edit && i.source !== "spigot" && (
+            {to && !(to.kinds as string[]).includes(i.projectType) && <span className="badge muted-badge">入れません</span>}
+            {ed && i.source !== "spigot" && (
               <button className="trail link" type="button" disabled={!!busy} aria-expanded={pinning === i.id} onClick={() => setPinning(pinning === i.id ? null : i.id)}>
                 {pinning === i.id ? "閉じる" : i.versionId ? "版を変える" : "版を選ぶ"}
               </button>
             )}
-            {edit && <Btn kind="red" sm disabled={!!busy} onClick={() => run(i.id, () => toggle({ data: { id: set.id, itemId: i.id, add: false } }))}>外す</Btn>}
+            {ed && <Btn kind="red" sm disabled={!!busy} onClick={() => run(i.id, () => toggle({ data: { id: set.id, itemId: i.id, add: false } }))}>外す</Btn>}
           </div>,
           pinning === i.id && <PinPanel key={`pin-${i.id}`} setId={set.id} item={i} onDone={onChange} onClose={() => setPinning(null)} />,
         ])}
-        {edit && addable.length > 0 && !adding && (
+        {ed && addable.length > 0 && !adding && (
           <button className="row link" type="button" disabled={!!busy} onClick={() => setAdding(true)}>{`＋ ライブラリから足す(${addable.length} 件から選ぶ)`}</button>
         )}
       </section>
-      {edit && addable.length > 0 && adding && (
+      {ed && addable.length > 0 && adding && (
         <AddPicker items={addable} busy={!!busy} onClose={() => setAdding(false)}
           onAdd={(ids) => run("add", async () => { for (const itemId of ids) await toggle({ data: { id: set.id, itemId, add: true } }); setAdding(false); })} />
       )}
       {set.items.some((i) => i.source === "modrinth" || i.source === "curseforge" || i.source === "hangar") && <>
         <div className="gtitle">前提<Info>セットの Mod・プラグインが必要とするもの(Modrinth・CurseForge・Hangar の「必須」)のうち、セットに入っていないものを探します。必要なものはサーバーの種類で変わるので、入れる先の種類を選んでから確かめます。</Info></div>
-        <section className="group"><Deps set={set} edit={edit} onChange={onChange} /></section>
+        <section className="group"><Deps set={set} edit={ed} onChange={onChange} /></section>
       </>}
-      {edit && set.items.length > 0 && <SetServers set={set} catalog={catalog} elsewhere={elsewhere} onChange={onChange} />}
+      {ed && set.items.length > 0 && <SetServers set={set} catalog={catalog} elsewhere={elsewhere} onChange={onChange} />}
       {error && <p className="error" role="alert">{error}</p>}
     </Sheet>
+  );
+}
+
+// サーバーに入れる(「サーバーに入れる」で開いたとき、シートのいちばん上): 入れる先を選び、すぐ横の「入れる」で入れる。
+// 結び付けはしない(ほかのセットを入れるときに、前のセットの結び付け・結果が残らない)。結果は入れる先を変えると消す
+function ApplyToServer({ set, catalog, target, onTarget }: { set: SetRow; catalog: Catalog; target: string; onTarget: (id: string) => void }) {
+  const apply = useServerFn(applySet);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [results, setResults] = useState<{ server: string; list: Result } | null>(null);
+  const fit = (s: Catalog["servers"][number]) => set.items.filter((i) => (s.kinds as string[]).includes(i.projectType)).length;
+  const servers = catalog.servers.filter((s) => fit(s) > 0);
+  const to = servers.find((s) => s.id === target);
+  const pick = (id: string) => { onTarget(id); setResults(null); setError(""); };
+  const put = async () => {
+    if (!to) return;
+    setBusy(true);
+    setError("");
+    setResults(null);
+    try {
+      jobsChanged();
+      setResults({ server: to.name, list: await apply({ data: { id: set.id, serverId: to.id } }) });
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="gtitle">サーバーに入れる<Info>選んだサーバーに、セットのうちそのサーバーの種類に合うもので、まだ入っていないものを入れます(Paper のサーバーに Mod は入れません)。サーバーにセットを結び付けて、版を選んだりそろえたりするのは「編集」の「サーバー」でできます。</Info></div>
+      <section className="group">
+        {servers.length === 0 ? <div className="row muted">このセットを入れられるサーバーがありません(サーバーの種類を決めると選べます)。</div> : (
+          <div className="row">
+            <span>入れる先</span>
+            <select className="trail" value={target} disabled={busy} aria-label="入れる先のサーバー" onChange={(e) => pick(e.target.value)}>
+              <option value="">サーバーを選ぶ</option>
+              {servers.map((s) => <option key={s.id} value={s.id} translate="no">{s.name}</option>)}
+            </select>
+          </div>
+        )}
+        {to && (
+          <div className="row">
+            <span className="main muted">{[to.type === "mod" ? "Mod のサーバー" : "プラグインのサーバー", to.mc && `Minecraft ${to.mc}`, `入るもの ${fit(to)} 件`].filter(Boolean).join(" · ")}</span>
+            <Btn kind="pri" sm disabled={busy} onClick={put}>{busy ? "入れています…" : "入れる"}</Btn>
+          </div>
+        )}
+        {busy && <div className="row muted">サーバーに入れています…(上のバーの処理のしるしでも見られます)</div>}
+        {results && <ApplyResults server={results.server} verb="入れた" list={results.list} />}
+        {error && <p className="row error" role="alert">{error}</p>}
+      </section>
+    </>
   );
 }
 
@@ -253,6 +311,7 @@ function SetServers({ set, catalog, elsewhere, onChange }: { set: SetRow; catalo
     const from = elsewhere.get(id);
     if (from && !(await confirmDialog({ message: `このサーバーは、いまセット「${from}」を結び付けています。「${set.name}」に付け替えますか?(サーバーに入っているものはそのままです)`, ok: "付け替える" }))) return;
     await bind({ data: { serverId: id, setId: set.id } });
+    setResults(null);
     setPicking(false);
     setEditing(id);
     onChange();
@@ -275,7 +334,7 @@ function SetServers({ set, catalog, elsewhere, onChange }: { set: SetRow; catalo
               <Btn sm disabled={!!busy} aria-expanded={open} onClick={() => setEditing(open ? null : b.id)}>{open ? "閉じる" : "編集"}</Btn>
               <Btn kind="tint" sm disabled={!!busy} onClick={async () => {
                 if (await confirmDialog({ message: `「${b.name}」に「${set.name}」を入れますか?(足りないものを入れ、選んだ版にそろえます)`, ok: "入れる" })) {
-                  run(`sync:${b.id}`, async () => { jobsChanged(); setResults({ server: b.name, list: await sync({ data: { serverId: b.id, mode: "add" } }) }); });
+                  run(`sync:${b.id}`, async () => { setResults(null); jobsChanged(); setResults({ server: b.name, list: await sync({ data: { serverId: b.id, mode: "add" } }) }); });
                 }
               }}>{busy === `sync:${b.id}` ? "入れています…" : "入れる"}</Btn>
             </div>,

@@ -11,7 +11,8 @@ import { SupportBadge, type VArgs, VersionChooser, type VRow } from "~/lib/versi
 import { AddonIcon } from "~/lib/type-icon";
 import { listServers, powerServer } from "~/lib/servers-api";
 import { filesAccess, undoExtract } from "~/lib/files-api";
-import { bindServerSet, copyServer, listSets, syncServerSet, updateServers } from "~/lib/sets-api";
+import { applySet, bindServerSet, copyServer, listSets, syncServerSet, updateServers } from "~/lib/sets-api";
+import { jobsChanged } from "~/lib/jobs-ui";
 import { SOURCE_LABEL, type Source, pageUrl, pluginOnly, sourceLabel } from "~/lib/sources";
 import { type Status, useServerStatus } from "~/lib/server-status";
 import { useCan } from "~/lib/use-can";
@@ -525,7 +526,7 @@ type Chosen = { source: Source | "upload"; projectId: string; title: string; ico
 // 一覧の「対応」の印は、このサーバーの Minecraft に対応する版があるか
 function AddSheet({ id, installed, sources, datapacks, type, mc, onInstalled }:
   { id: string; installed: Installed[]; sources: Source[]; datapacks: boolean; type: "plugin" | "mod"; mc: string; onInstalled: () => void }) {
-  const [tab, setTab] = useState<"find" | "library">("find");
+  const [tab, setTab] = useState<"find" | "library" | "set">("find");
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
   const key = (src: string, projectId: string) => `${src}:${projectId}`;
@@ -536,10 +537,10 @@ function AddSheet({ id, installed, sources, datapacks, type, mc, onInstalled }:
   }
   return (
     <>
-      <Seg label="入れるもの" value={tab} options={[["find", "探す"], ["library", "ライブラリ"]] as const} onChange={setTab} />
-      {tab === "find"
-        ? <Find id={id} have={have} sources={sources} datapacks={datapacks} type={type} onChoose={setChosen} />
-        : <FromLibrary have={have} mc={mc} datapacks={datapacks} type={type} onChoose={setChosen} />}
+      <Seg label="入れるもの" value={tab} options={[["find", "探す"], ["library", "ライブラリ"], ["set", "セット"]] as const} onChange={setTab} />
+      {tab === "find" ? <Find id={id} have={have} sources={sources} datapacks={datapacks} type={type} onChoose={setChosen} />
+        : tab === "library" ? <FromLibrary have={have} mc={mc} datapacks={datapacks} type={type} onChoose={setChosen} />
+        : <FromSet id={id} have={have} datapacks={datapacks} type={type} onInstalled={onInstalled} />}
     </>
   );
 }
@@ -633,6 +634,95 @@ function FromLibrary({ have, mc, datapacks, type, onChoose }: { have: Set<string
         })}
       </section>
       {error && <p className="error" role="alert">{error}</p>}
+    </>
+  );
+}
+
+type SetRow = Awaited<ReturnType<typeof listSets>>[number];
+
+// 1 段目の「セット」: チームのセットを選ぶ(このサーバーに入るものの数つき)。選ぶと 2 段目(ApplySet)
+function FromSet({ id, have, datapacks, type, onInstalled }: { id: string; have: Set<string>; datapacks: boolean; type: "plugin" | "mod"; onInstalled: () => void }) {
+  const load = useServerFn(listSets);
+  const [sets, setSets] = useState<SetRow[] | null>(null);
+  const [chosen, setChosen] = useState<SetRow | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { load().then(setSets, (e) => setError(message(e))); }, []);
+  const fits = (i: { projectType: string }) => i.projectType === type || (datapacks && i.projectType === "datapack");
+  // 選び直したときに前のセットの結果を残さないよう、セットごとに作り直す(key)
+  if (chosen) return <ApplySet key={chosen.id} id={id} set={chosen} have={have} fits={fits} onBack={() => setChosen(null)} onInstalled={onInstalled} />;
+  return (
+    <section className="group">
+      {!sets && !error && <div className="row muted">読み込んでいます…</div>}
+      {sets?.length === 0 && <div className="row muted">まだセットがありません。トップの「セット」で作れます。</div>}
+      {sets?.map((s) => {
+        const n = s.items.filter(fits).length;
+        return (
+          <Row key={s.id} onClick={n ? () => setChosen(s) : undefined}>
+            <span className="cicon c-teal" aria-hidden="true"><Icon name="sets" /></span>
+            <span className="mid">
+              <span className="ttl" translate="no">{s.name}</span>
+              <span className="sub">{n ? `${s.items.length} 件 · このサーバーに入るもの ${n} 件` : `${s.items.length} 件 · このサーバーの種類に入るものがありません`}</span>
+            </span>
+            {n > 0 && <span className="chev" aria-hidden="true">›</span>}
+          </Row>
+        );
+      })}
+      {error && <p className="row error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+// 2 段目: 選んだセットを入れる。入れるボタンと結果を上に、セットの中身を下に出す(結び付けはしない)
+function ApplySet({ id, set, have, fits, onBack, onInstalled }: { id: string; set: SetRow; have: Set<string>; fits: (i: { projectType: string }) => boolean; onBack: () => void; onInstalled: () => void }) {
+  const apply = useServerFn(applySet);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof applySet>> | null>(null);
+  const [error, setError] = useState("");
+  const server = Route.useLoaderData();
+  const fit = set.items.filter(fits);
+  const fresh = fit.filter((i) => !have.has(`${i.source}:${i.projectId}`)).length;
+  const put = async () => {
+    setBusy(true);
+    setError("");
+    setResult(null);
+    try {
+      jobsChanged();
+      setResult(await apply({ data: { id: set.id, serverId: id } }));
+      onInstalled();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" className="pick-back" disabled={busy} onClick={onBack}>‹ 一覧へ</button>
+      <div className="pick-head">
+        <span className="cicon c-teal" aria-hidden="true"><Icon name="sets" /></span>
+        <span className="mid"><span className="ttl" translate="no">{set.name}</span><span className="sub">{`このサーバーに入るもの ${fit.length} 件 · まだ入っていないもの ${fresh} 件`}</span></span>
+        <Btn kind="pri" disabled={busy || fit.length === 0} onClick={put}>{busy ? "入れています…" : "このセットを入れる"}</Btn>
+      </div>
+      {busy && <p className="muted" role="status">サーバーに入れています…(上のバーの処理のしるしでも見られます)</p>}
+      {result && <section className="group"><ApplyResults server={server.name} verb="入れた" list={result} /></section>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="gtitle">{`中身(${set.items.length} 件)`}</div>
+      <section className="group">
+        {set.items.map((i) => {
+          const ok = fits(i);
+          const inside = have.has(`${i.source}:${i.projectId}`);
+          return (
+            <div className={`row${ok ? "" : " faded"}`} key={i.id}>
+              <AddonIcon type={i.projectType} url={i.iconUrl} />
+              <span className="mid">
+                <span className="ttl" translate="no">{i.title}</span>
+                <span className="sub">{sourceLabel(i.source, i.origin)} · {i.versionId ? <><b translate="no">{i.versionNumber}</b> に固定</> : "いつも新しい版"}</span>
+              </span>
+              {!ok ? <span className="badge muted-badge">入れません</span> : inside ? <span className="badge ok">入っています</span> : null}
+            </div>
+          );
+        })}
+      </section>
     </>
   );
 }

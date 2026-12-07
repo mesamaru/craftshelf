@@ -586,6 +586,71 @@ await step("入れる作業は処理として裏で動き、終わったもの�
   await page.keyboard.press("Escape");
 });
 
+// セットをサーバーに入れる: セットの画面では入れる先とボタンが上、中身が下。サーバーの「＋ 入れる」の「セット」からも入れられる。
+// 結び付けないので、別のセットを開いても前の結果・結び付けは残らない
+await step("セットをサーバーに入れる(セットの画面・サーバーの「入れる」から)", async () => {
+  if (!e2eDir) return console.log("     (フォルダのサーバーは自分用の版だけ)");
+  await page.goto(base + "/");
+  await page.locator(".items .row", { hasText: "E2EPlugin" }).waitFor({ timeout: 8000 }).catch(() => {});
+  if (!(await page.locator(".items .row", { hasText: "E2EPlugin" }).count())) return console.log("     (アップロードは自分用の版だけ)");
+  await page.goto(base + "/sets");
+  const card = page.locator(".set-card", { hasText: "ロビー用2" });
+  await card.getByRole("button", { name: "編集" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("searchbox", { name: "ライブラリのアイテムを名前で探す" }).fill("E2EPlugin");
+  await sheet.locator(".pick-list label", { hasText: "E2EPlugin" }).locator("input").check();
+  await sheet.getByRole("button", { name: "1 件を足す" }).click();
+  await card.getByText("1 件", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
+  // セットの画面の「サーバーに入れる」: 上に入れる先と「入れる」、その下に中身
+  await card.getByRole("button", { name: "サーバーに入れる" }).click();
+  const to = sheet.getByLabel("入れる先のサーバー");
+  await to.waitFor();
+  if (await sheet.getByRole("button", { name: "入れる", exact: true }).count()) throw new Error("サーバーを選ぶ前に「入れる」が出ています");
+  await to.selectOption({ label: "E2E" });
+  const put = sheet.getByRole("button", { name: "入れる", exact: true });
+  const [btn, items] = [await put.boundingBox(), await sheet.getByText("中身(1 件)").boundingBox()];
+  if (!btn || !items || btn.y > items.y) throw new Error("「入れる」が中身より下にあります");
+  await page.screenshot({ path: ".e2e/set-apply.png" });
+  await put.click();
+  await sheet.getByText(/入れた結果: E2E/).waitFor({ timeout: 30000 });
+  await sheet.getByText(/E2EPlugin: (入れました|入っています)/).waitFor(); // 前の通しで入れていれば「入っています」
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
+  if (await card.getByText("E2E", { exact: true }).count()) throw new Error("サーバーに入れただけでセットが結び付いています");
+  // 別のセットを開くと、前の結果も入れる先も残っていない
+  await page.getByRole("button", { name: "＋ セットを作る" }).click();
+  await sheet.getByPlaceholder("セットの名前(例 ロビー用)").fill("別のセット");
+  await sheet.getByRole("button", { name: "作る", exact: true }).click();
+  await sheet.waitFor({ state: "detached" });
+  await page.locator(".set-card", { hasText: "別のセット" }).getByRole("button", { name: "サーバーに入れる" }).click();
+  await sheet.getByText("このセットを入れられるサーバーがありません", { exact: false }).waitFor();
+  if (await sheet.getByText(/入れた結果/).count()) throw new Error("前のセットの結果が残っています");
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
+  // サーバーの「＋ 入れる」→「セット」: セットを選ぶと、上に「このセットを入れる」、下に中身(入っているものの印つき)
+  await page.goto(base + "/servers");
+  await page.locator("main a.row", { hasText: "E2E" }).click();
+  await page.getByRole("tab", { name: "アドオン" }).click();
+  await page.getByRole("button", { name: "＋ 入れる" }).click();
+  await sheet.getByRole("tab", { name: "セット" }).click();
+  await sheet.getByText("1 件 · このサーバーに入るもの 1 件").click();
+  const go = sheet.getByRole("button", { name: "このセットを入れる" });
+  await go.waitFor();
+  const row = sheet.locator(".row", { hasText: "E2EPlugin" });
+  await row.getByText("入っています").waitFor();
+  if ((await go.boundingBox()).y > (await row.boundingBox()).y) throw new Error("「このセットを入れる」が中身より下にあります");
+  await page.screenshot({ path: ".e2e/server-add-set.png" });
+  await go.click();
+  await sheet.getByText(/入れた結果: E2E/).waitFor({ timeout: 30000 });
+  await sheet.getByRole("button", { name: "‹ 一覧へ" }).click();
+  await sheet.getByText("1 件 · このサーバーに入るもの 1 件").click();
+  if (await sheet.getByText(/入れた結果/).count()) throw new Error("選び直したセットに前の結果が残っています");
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
+});
+
 // ビルドしたものでは HttpError のクラスが 2 つの束に分かれるので、エラーが 500 にならず理由どおりに返るかを確かめる(03.67.01)
 await step("API・アップロードのエラーが、理由どおりの番号と文で返る", async () => {
   const expectRes = async (what, res, status, text) => {

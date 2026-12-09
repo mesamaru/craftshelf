@@ -1,7 +1,7 @@
 // サーバー本体(jar)の版の確認と入れ替え(v02 の「サーバー本体」)。jar はこのアプリを通さず、サーバーに配布元から直接取り込ませる。
 // 入れ替える前の jar は名前を変えてサーバーのフォルダに 5 つまで残し、そこへ戻せる。入れ替えたあとは、サーバーを再起動すると新しい jar で動く
 import { eq } from "drizzle-orm";
-import { MC_VERSION, type Platform, isPlatform } from "~/lib/platforms";
+import { MC_VERSION, type Platform, isPlatform, modSideOf } from "~/lib/platforms";
 import { BUILD_HOSTS, SOFTWARE, type Software, isProxy, isSoftware } from "~/lib/software";
 import { serverProfile, serverSoftware } from "./db/schema";
 import { eventService } from "./events";
@@ -52,7 +52,7 @@ export function parseBuild(text: string) {
 export function softwareOfName(name: string | undefined | null): Software | null {
   const n = String(name ?? "").toLowerCase();
   for (const [key, sw] of [["velocity", "velocity"], ["waterfall", "waterfall"], ["bungee", "bungeecord"], ["purpur", "purpur"], ["folia", "folia"],
-    ["leaf", "leaf"], ["pufferfish", "pufferfish"], ["mohist", "mohist"], ["arclight", "arclight"], ["paper", "paper"], ["spigot", "spigot"],
+    ["leaf", "leaf"], ["pufferfish", "pufferfish"], ["mohist", "mohist"], ["youer", "youer"], ["arclight", "arclight"], ["banner", "banner"], ["paper", "paper"], ["spigot", "spigot"],
     ["craftbukkit", "spigot"], ["quilt", "quilt"], ["fabric", "fabric"], ["neoforge", "neoforge"], ["forge", "forge"], ["sponge", "sponge"],
     ["minecraft_server", "vanilla"], ["vanilla", "vanilla"]] as const) if (n.includes(key)) return sw;
   return null;
@@ -231,9 +231,11 @@ export async function detectServer(client: PteroClient, remoteId: string, extra?
       : names.has("purpur.yml") ? "purpur" : names.has("paper.yml") || (names.has("config") && (await sub("config")).has("paper-global.yml")) ? "paper"
       : names.has("spigot.yml") || names.has("bukkit.yml") ? "spigot" : names.has(".quilt") ? "quilt" : names.has(".fabric") ? "fabric" : null;
   }
-  if (!sw && names.has("libraries")) {
+  if ((!sw || sw === "spigot" || sw === "paper") && names.has("libraries")) {
+    // Forge・NeoForge のライブラリがあるのに bukkit.yml・spigot.yml もあれば、Mod とプラグインの両方を入れられるサーバー(Mohist・Youer など)
     const net = await sub("libraries/net");
-    sw = net.has("neoforged") ? "neoforge" : net.has("minecraftforge") ? "forge" : null;
+    const mod = net.has("neoforged") ? "neoforge" : net.has("minecraftforge") ? "forge" : null;
+    if (mod) sw = sw ? (mod === "neoforge" ? "youer" : "mohist") : mod;
   }
   sw ??= softwareOfName(extra?.egg);
   let mc = "";
@@ -270,7 +272,8 @@ export function softwareService(deps: Deps) {
     const jars = root.filter((f) => f.isFile && f.name.toLowerCase().endsWith(".jar")).map((f) => f.name);
     // 種類: 選んだもの → jar の名前(サーバーの種類と合うとき) → サーバーの種類
     const platform: Platform | null = p && isPlatform(p.platform) ? p.platform : null;
-    const fromJar = jars.map(softwareOfName).find((x) => x && (!platform || SOFTWARE[x].platform === platform));
+    // Mohist などのハイブリッドは、アドオンの種類が Forge のまま(0.04.51 まで)でも同じ系統とみなす
+    const fromJar = jars.map(softwareOfName).find((x) => x && (!platform || SOFTWARE[x].platform === platform || (!!SOFTWARE[x].platform && modSideOf(SOFTWARE[x].platform!) === modSideOf(platform))));
     const software = isSoftware(rec?.software) ? rec.software : fromJar ?? (isSoftware(platform) ? platform : null);
     if (!software) throw new HttpError(400, "先にサーバーの種類(またはサーバー本体の種類)を選んでください");
     const jar = pickJar(jars, software, rec?.jar);

@@ -33,7 +33,7 @@ export type ImportReport = {
 const SOFT: Record<string, Platform | null> = {
   paper: "paper", purpur: "purpur", folia: "folia", leaf: "paper", pufferfish: "paper", spigot: "spigot", bukkit: "spigot",
   velocity: "velocity", bungeecord: "bungeecord", waterfall: "bungeecord", fabric: "fabric", quilt: "quilt", forge: "forge",
-  neoforge: "neoforge", sponge: "sponge", vanilla: null, mohist: null, arclight: null,
+  neoforge: "neoforge", sponge: "sponge", vanilla: null, mohist: "forge_bukkit", arclight: "forge_bukkit",
 };
 const ROLE: Record<string, string> = { admin: "admin", editor: "editor", viewer: "viewer" };
 

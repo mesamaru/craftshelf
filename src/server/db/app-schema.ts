@@ -70,6 +70,8 @@ export const installedMod = pgTable(
     versionNumber: text("version_number").notNull(),
     title: text("title").notNull(),
     filename: text("filename").notNull(),
+    // 置き場所の種類: "plugin" は、Mod とプラグインの両方を入れられるサーバーの plugins/ に入れたもの(0.04.52 から)。"" はサーバーの種類どおり
+    kind: text("kind").notNull().default(""),
     installedBy: text("installed_by").references(() => user.id, { onDelete: "set null" }),
     installedAt: timestamp("installed_at").defaultNow().notNull(),
   },
@@ -512,6 +514,8 @@ export const serverChange = pgTable(
     undone: boolean("undone").notNull().default(false),
     // 退避したプラグインの設定フォルダ(<dir>/.craftshelf-config/ の下の "<key>/<フォルダ名>"。03.49.00 から)
     configBackup: text("config_backup").notNull().default(""),
+    // 入れた・外したファイルの置き場所の種類(installed_mod.kind と同じ。0.04.52 から)
+    kind: text("kind").notNull().default(""),
     at: timestamp("at").defaultNow().notNull(),
   },
   (t) => [index("server_change_server_idx").on(t.serverId, t.at)],

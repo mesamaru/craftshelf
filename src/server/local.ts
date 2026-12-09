@@ -48,10 +48,13 @@ function inside(root: string, rel: string) {
 // jar の名前から、サーバーの種類と Minecraft のバージョンを推し量る(例 paper-1.21.4-123.jar・fabric-server-mc.1.21.1-loader…)
 export function detectFromJar(name: string): { platform: Platform | null; mcVersion: string | null } {
   const n = name.toLowerCase();
-  const platform: Platform | null = n.includes("purpur") ? "purpur" : n.includes("folia") ? "folia" : n.includes("paper") ? "paper"
+  // Mod とプラグインの両方を入れられるもの(Arclight は名前に Mod の作りが入る: arclight-neoforge-…)
+  const hybrid: Platform | null = n.includes("youer") || (n.includes("arclight") && n.includes("neoforge")) ? "neoforge_bukkit"
+    : n.includes("banner") || (n.includes("arclight") && n.includes("fabric")) ? "fabric_bukkit" : n.includes("mohist") || n.includes("arclight") ? "forge_bukkit" : null;
+  const platform: Platform | null = hybrid ?? (n.includes("purpur") ? "purpur" : n.includes("folia") ? "folia" : n.includes("paper") ? "paper"
     : n.includes("spigot") || n.includes("craftbukkit") ? "spigot" : n.includes("velocity") ? "velocity"
     : n.includes("waterfall") || n.includes("bungee") ? "bungeecord" : n.includes("neoforge") ? "neoforge" : n.includes("forge") ? "forge"
-    : n.includes("quilt") ? "quilt" : n.includes("fabric") ? "fabric" : n.includes("sponge") ? "sponge" : null;
+    : n.includes("quilt") ? "quilt" : n.includes("fabric") ? "fabric" : n.includes("sponge") ? "sponge" : null);
   const proxy = platform === "velocity" || platform === "bungeecord";
   const v = proxy ? null : n.match(/(?:mc\.?|[-_])((?:1\.\d{1,2}|\d{2}\.\d{1,2})(?:\.\d{1,2})?)(?=[-_.]|$)/)?.[1] ?? null;
   return { platform, mcVersion: v && MC_VERSION.test(v) ? v : null };

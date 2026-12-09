@@ -5,6 +5,10 @@ export const EN: Record<string, string> = {
   "入れています。閉じても続きます(様子は上の「処理」)": "Installing. Continues if you close this (see Jobs at the top)",
   "入れています": "Installing",
   "始めています…": "Starting…",
+  "Forge + プラグイン(Mohist・Arclight など)": "Forge + plugins (Mohist, Arclight, etc.)",
+  "NeoForge + プラグイン(Youer・Arclight など)": "NeoForge + plugins (Youer, Arclight, etc.)",
+  "Fabric + プラグイン(Banner・Arclight など)": "Fabric + plugins (Banner, Arclight, etc.)",
+  "このサーバーにはプラグインを入れられません": "Plugins can't be installed on this server",
   "状態": "Status",
   "対象": "Target",
   "始めた人": "Started by",
@@ -398,9 +402,9 @@ export const EN: Record<string, string> = {
   "サーバー本体の配布元のビルドの一覧(いまの Minecraft のバージョンの)と、選べるバージョン": "Builds of the server software from its source (for the current Minecraft version) and selectable versions",
   "サーバー本体を選んだビルドに入れ替える(mc・build を省くといちばん新しいもの。restart: true で再起動も)": "Replace the server software with a chosen build (omit mc and build for the newest; restart: true also restarts)",
   "サーバー本体を残した jar に戻す(file を省くといちばん新しいもの)": "Roll the server software back to a kept jar (omit file for the newest)",
-  "このサーバーに入れられるものを配布元で探す(query、source: modrinth / spigot / curseforge。kind: datapack でデータパック)": "Search the sources for things installable on this server (query, source: modrinth / spigot / curseforge; kind: datapack for data packs)",
-  "入れる・更新する(source: modrinth / spigot / curseforge / upload、projectId。版を省くと、このサーバーの Minecraft に対応するいちばん新しい版。versionId で版を選べる(対応しない版は unsupported: true を付けたときだけ)。kind: datapack でデータパックとしてワールドの datapacks に。ライブラリでデータパックにしたものは省いてよい)":
-    "Install or update (source: modrinth / spigot / curseforge / upload, projectId; without a version, the newest one compatible with this server's Minecraft; versionId picks a version (an incompatible one only with unsupported: true); kind: datapack installs into the world's datapacks; may be omitted for items marked as data packs in the library)",
+  "このサーバーに入れられるものを配布元で探す(query、source: modrinth / spigot / curseforge。kind: datapack でデータパック、plugin で Mod とプラグインの両方を入れられるサーバーのプラグイン)": "Search the sources for things installable on this server (query, source: modrinth / spigot / curseforge; kind: datapack for data packs, plugin for plugins on servers that run both mods and plugins)",
+  "入れる・更新する(source: modrinth / spigot / curseforge / upload、projectId。版を省くと、このサーバーの Minecraft に対応するいちばん新しい版。versionId で版を選べる(対応しない版は unsupported: true を付けたときだけ)。kind: datapack でデータパックとしてワールドの datapacks に。kind: plugin で、Mod とプラグインの両方を入れられるサーバーの plugins/ に。ライブラリでデータパック・プラグインにしたものは省いてよい)":
+    "Install or update (source: modrinth / spigot / curseforge / upload, projectId; without a version, the newest one compatible with this server's Minecraft; versionId picks a version (an incompatible one only with unsupported: true); kind: datapack installs into the world's datapacks; kind: plugin installs into plugins/ on servers that run both mods and plugins; may be omitted for items marked as data packs or plugins in the library)",
   "このサーバーに入れる版の一覧(新しい順。source、projectId、kind: datapack)。各版に、サーバーの Minecraft に対応するか(support: ok / no / unknown)・配布元の版か(upstream)・ライブラリに保存してあるか(saved)・版を選ばずに入れるとき選ばれる版か(suggested)が付く":
     "Versions that can be installed on this server (newest first; source, projectId, kind: datapack). Each has whether it is compatible with the server's Minecraft (support: ok / no / unknown), whether it comes from the source (upstream), whether it is saved in the library (saved) and whether it is the one picked when no version is given (suggested)",
   // 03.73.00: サーバーに入れるときの版の選び方
@@ -2288,6 +2292,7 @@ export const EN_WHOLE: Record<string, string> = {
 const DAY: Record<string, string> = { 日: "Sun", 月: "Mon", 火: "Tue", 水: "Wed", 木: "Thu", 金: "Fri", 土: "Sat" };
 type To = string | ((...m: string[]) => string);
 export const EN_RULES: [RegExp, To][] = [
+  [/^サーバー本体は (.+) です。プラグインも入れるには、アドオンの種類を「(.+)」にしてください$/, (_, a, b) => `The server software is ${a}. To install plugins too, set the add-on type to "${EN[b] ?? b}"`],
   [/^(.+)の詳細$/, (_, s) => `${EN[s] ?? s} details`],
   [/^(.+) をサーバーへ送っています$/, "Sending $1 to the server"],
   [/^(.+) を入れました$/, "Installed $1"],

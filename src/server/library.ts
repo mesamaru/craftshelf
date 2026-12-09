@@ -4,7 +4,7 @@ import { archiverOf } from "./ptero";
 import { createHash, randomUUID } from "node:crypto";
 import { cfFingerprint } from "./fingerprint";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
-import { ITEM_TYPES, PLATFORMS, MC_VERSION, LOADERS, SHADER_LOADERS, type Platform, isItemType, isPlatform, kindsOf, mcClean, mcCovers, mcRange, supportOf, type Support } from "~/lib/platforms";
+import { ITEM_TYPES, PLATFORMS, MC_VERSION, LOADERS, SHADER_LOADERS, type Platform, isItemType, isPlatform, kindsOf, pluginSideOf, mcClean, mcCovers, mcRange, supportOf, type Support } from "~/lib/platforms";
 import { installedMod, libraryItem, server, serverHold, serverProfile, user as userTable } from "./db/schema";
 import { HttpError, isHttpError, requireTeam } from "./guard";
 import { byName } from "~/lib/server-list";
@@ -116,17 +116,32 @@ type Target = Awaited<ReturnType<typeof serverOf>>;
 type FileRow = typeof libraryFile.$inferSelect;
 /** 版の一覧の 1 行: 配布元の版と、ライブラリに保存した版を合わせたもの(同じ版は 1 行)。support = このサーバーの Minecraft に対応するか、stored = 保存した版 */
 export type VRow = UpRow & { support: Support; upstream: boolean; stored: FileRow | null; origin?: string };
-// kind = "datapack" なら、サーバーの種類ではなくデータパックとして(版の選び方・置き場所)
-export type Profile = { platform: Platform; mcVersion: string | null; kind?: "datapack" };
+// kind = "datapack" なら、サーバーの種類ではなくデータパックとして(版の選び方・置き場所)。
+// kind = "plugin" なら、Mod とプラグインの両方を入れられるサーバー(Mohist・Youer など。base がサーバーの種類)のプラグインとして(platform はプラグインの側の種類。plugins/ に入れる)
+export type Profile = { platform: Platform; mcVersion: string | null; kind?: "datapack" | "plugin"; base?: Platform };
+/** サーバーそのものの種類での選び方(データパック・ハイブリッドのプラグインの側から戻す) */
+export const baseProfile = (p: Profile): Profile => ({ platform: p.base ?? p.platform, mcVersion: p.mcVersion });
+export const isDatapackProfile = (p: Profile) => p.kind === "datapack";
+/** 入れた記録(installed_mod.kind・server_change.kind)に残す置き場所の種類 */
+export const placeOf = (p: Profile) => (p.kind === "plugin" ? "plugin" : "");
+// アップロードしたもの・保存した版を選ぶときの種類(データパックだけ別に扱う)
+const dpOf = (p: Profile) => (p.kind === "datapack" ? "datapack" as const : undefined);
 /** この種類のアイテムを、このサーバーに入れるときの選び方(入れられない種類なら null) */
 export function profileFor(p: Profile, type: string): Profile | null {
-  const base = { platform: p.platform, mcVersion: p.mcVersion };
-  if (type === PLATFORMS[p.platform].type) return base;
-  return type === "datapack" && kindsOf(p.platform).includes("datapack") ? { ...base, kind: "datapack" } : null;
+  const base = baseProfile(p);
+  if (type === PLATFORMS[base.platform].type) return base;
+  const side = pluginSideOf(base.platform);
+  if (type === "plugin" && side) return { platform: side, mcVersion: base.mcVersion, kind: "plugin", base: base.platform };
+  return type === "datapack" && kindsOf(base.platform).includes("datapack") ? { ...base, kind: "datapack" } : null;
 }
-/** サーバーにあるファイルの選び方(.zip はデータパック) */
-export const fileProfile = (p: Profile, filename: string): Profile =>
-  isDatapackFile(filename) ? { platform: p.platform, mcVersion: p.mcVersion, kind: "datapack" } : { platform: p.platform, mcVersion: p.mcVersion };
+/** サーバーにあるファイルの選び方(.zip はデータパック。place = "plugin" は、ハイブリッドのサーバーの plugins/ にあるもの) */
+export const fileProfile = (p: Profile, filename: string, place?: string): Profile =>
+  isDatapackFile(filename) ? { ...baseProfile(p), kind: "datapack" } : (place === "plugin" && profileFor(p, "plugin")) || baseProfile(p);
+/** サーバーにあるファイルの種類(プラグイン・Mod・データパック) */
+export const typeOfFile = (p: Profile, filename: string, place?: string): ProjectType => {
+  const q = fileProfile(p, filename, place);
+  return isDatapackProfile(q) ? "datapack" : PLATFORMS[q.platform].type;
+};
 
 // Mod・プラグインを扱う共通の処理(ライブラリ・セットで使う)。権限の確認は呼ぶ側で行う
 export function modTools(deps: Deps) {
@@ -162,7 +177,7 @@ export function modTools(deps: Deps) {
     const loaders = i?.loaders ? parseList(i.loaders) : null;
     const mc = i?.mc ? parseList(i.mc) : null;
     // データパックは、Modrinth の作り datapack の版だけ(Mod としても出しているものがあるため)
-    return { channel, loaders: p.kind ? ["datapack"] : loaders?.length ? loaders : undefined, type: p.kind, mcVersion: mc && p.mcVersion && mcCovers(mc, p.mcVersion) ? null : p.mcVersion };
+    return { channel, loaders: isDatapackProfile(p) ? ["datapack"] : loaders?.length ? loaders : undefined, type: dpOf(p), mcVersion: mc && p.mcVersion && mcCovers(mc, p.mcVersion) ? null : p.mcVersion };
   }
   /** Modパックの版(Modrinth・CurseForge の、ダウンロードできるもの。新しい順)と、受け取る版のとおりのいちばん新しいもの */
   async function packVersions(teamId: string, source: "modrinth" | "curseforge", projectId: string) {
@@ -172,7 +187,7 @@ export function modTools(deps: Deps) {
     return { list, latest: (channel === "all" ? list[0] : list.find((v) => v.type === "release") ?? list[0]) ?? null };
   }
   // 置くファイルの形(プラグイン・Mod は .jar、データパックは .zip)
-  const fits = (p: Profile, filename: string) => (p.kind ? /\.zip$/i : /\.jar$/i).test(filename);
+  const fits = (p: Profile, filename: string) => (isDatapackProfile(p) ? /\.zip$/i : /\.jar$/i).test(filename);
 
   // 入れる版の選び方: 受け取る版・動く作り(rank = 同じ時期の版の中で先にする作り)・手で決めた対応 MC がサーバーのバージョンを含むか(含めば、配布元の対応 MC では絞らない)
   async function selection(source: ItemSource, projectId: string, p: Profile, teamId: string) {
@@ -183,7 +198,7 @@ export function modTools(deps: Deps) {
   type Selection = Awaited<ReturnType<typeof selection>>;
   /** 配布元の版(Minecraft のバージョンでは絞らず、それぞれに対応の印を付ける)。memo なら LATEST_MEMO.ms のあいだ覚える(版の一覧・更新の確かめ用。つながらなかった結果は覚えない) */
   async function upstreamRows(source: ItemSource, projectId: string, p: Profile, teamId: string, sel: Selection, memo = false): Promise<VRow[]> {
-    if (source === "upload" || (pluginOnly(source) && p.kind)) return [];
+    if (source === "upload" || (pluginOnly(source) && isDatapackProfile(p))) return [];
     const get = async (): Promise<UpRow[]> => {
       if (source === "spigot") return [await fromSource(() => spiget.latestFile(projectId, p.platform))].flatMap((f) => (f ? [f] : []));
       if (source === "hangar") return fromSource(() => hangar.rows(projectId, p.platform, p.mcVersion));
@@ -215,7 +230,7 @@ export function modTools(deps: Deps) {
   // 配布元の、いちばん合う版(Minecraft に対応するもののうち、受け取る版のとおりのいちばん新しいもの)と、入れるファイルの形。アップロードしたものは、保存先のファイル(upload)を返す
   async function latestFile(source: ItemSource, projectId: string, p: Profile, teamId: string) {
     if (source === "upload") {
-      const r = await files.pick(teamId, projectId, p.platform, p.kind);
+      const r = await files.pick(teamId, projectId, p.platform, dpOf(p));
       if (!r) return null;
       const f = r.file;
       return { projectId, versionId: f.id, versionNumber: f.version || f.filename, filename: f.filename, url: "", sha512: "", size: f.size, upload: f, deps: [] as string[] };
@@ -243,7 +258,7 @@ export function modTools(deps: Deps) {
   async function mergedRows(source: ItemSource, projectId: string, p: Profile, teamId: string, memo = false) {
     const sel = await selection(source, projectId, p, teamId);
     if (source === "upload") {
-      const rows: VRow[] = (await files.choices(teamId, projectId, p.platform, p.kind)).files.map((f) => {
+      const rows: VRow[] = (await files.choices(teamId, projectId, p.platform, dpOf(p))).files.map((f) => {
         const mc = parseMc(f.mcVersions);
         return { projectId, versionId: f.id, versionNumber: f.version || f.filename, filename: f.filename, url: "", sha512: "", size: f.size, deps: [], date: f.date_published, type: "release" as const,
           mcVersions: mc, loaders: f.loaders, loose: true, support: sel.manual || supportOf(p.mcVersion, mc, true) === "ok" ? "ok" as const : "unknown" as const, upstream: false, stored: null, origin: f.origin };
@@ -258,7 +273,7 @@ export function modTools(deps: Deps) {
       if (!isHttpError(e)) throw e;
       error = e;
     }
-    const stored = deps.local ? await files.savedAll(teamId, source, projectId, p.platform, p.kind) : [];
+    const stored = deps.local ? await files.savedAll(teamId, source, projectId, p.platform, dpOf(p)) : [];
     for (const s of stored) {
       const up = rows.find((r) => r.versionId === s.upstreamVersionId);
       if (up) up.stored = s;
@@ -291,7 +306,7 @@ export function modTools(deps: Deps) {
 
   /** 置き場所(サーバーの種類のフォルダか、データパックならワールドの datapacks) */
   const dirOf = async (target: Target, p: Profile) =>
-    p.kind ? `${await remote(() => worldOf(target.client, target.remoteId))}/datapacks` : PLATFORMS[p.platform].dir;
+    isDatapackProfile(p) ? `${await remote(() => worldOf(target.client, target.remoteId))}/datapacks` : PLATFORMS[p.platform].dir;
   async function project(source: ItemSource, projectId: string, teamId: string) {
     if (source === "upload") {
       const [i] = await db.select().from(libraryItem).where(and(eq(libraryItem.teamId, teamId), eq(libraryItem.source, "upload"), eq(libraryItem.projectId, projectId)));
@@ -359,16 +374,18 @@ export function modTools(deps: Deps) {
   }
 
   // 変更の履歴に残す(古いものは消し、外して残したファイルも消す。p はサーバーの種類。ファイルの置き場所を決めるのに使う)
-  async function logChange(serverId: string, userId: string | null, c: { action: string; title: string; added?: string; removed?: Removed | null; backup?: string; config?: string }, target?: Target, p?: Profile) {
-    await db.insert(serverChange).values({ id: randomUUID(), serverId, userId, action: c.action, title: c.title, added: c.added ?? "", removed: c.removed ? JSON.stringify(c.removed) : "", backup: c.backup ?? "", configBackup: c.config ?? "" });
+  // kind は入れた・外したファイルの置き場所(省くと p から。ハイブリッドのサーバーの plugins/ なら "plugin")
+  async function logChange(serverId: string, userId: string | null, c: { action: string; title: string; added?: string; removed?: Removed | null; backup?: string; config?: string; kind?: string }, target?: Target, p?: Profile) {
+    const kind = c.kind ?? (p ? placeOf(p) : "");
+    await db.insert(serverChange).values({ id: randomUUID(), serverId, userId, action: c.action, title: c.title, added: c.added ?? "", removed: c.removed ? JSON.stringify(c.removed) : "", backup: c.backup ?? "", configBackup: c.config ?? "", kind });
     const old = await db.select().from(serverChange).where(eq(serverChange.serverId, serverId)).orderBy(desc(serverChange.at)).offset(CHANGES_KEPT);
     if (!old.length) return;
     if (target && p) {
-      for (const q of [fileProfile(p, ".jar"), fileProfile(p, ".zip")]) {
-        const backups = old.filter((o) => o.backup && !o.undone && !!q.kind === isDatapackFile(o.backup)).map((o) => o.backup);
+      for (const q of [fileProfile(p, ".jar"), ...(pluginSideOf(baseProfile(p).platform) ? [fileProfile(p, ".jar", "plugin")] : []), fileProfile(p, ".zip")]) {
+        const backups = old.filter((o) => o.backup && !o.undone && (isDatapackProfile(q) ? isDatapackFile(o.backup) : !isDatapackFile(o.backup) && o.kind === placeOf(q))).map((o) => o.backup);
         if (backups.length) await dirOf(target, q).then((dir) => remote(() => target.client.deleteFiles(target.remoteId, dir, backups))).catch(() => {});
       }
-      const dir = PLATFORMS[p.platform].dir;
+      const dir = PLATFORMS[(profileFor(p, "plugin") ?? baseProfile(p)).platform].dir; // プラグインの設定フォルダを退避するところ
       const configs = old.filter((o) => o.configBackup).map((o) => o.configBackup.split("/")[0]);
       if (configs.length) await remote(() => target.client.deleteFiles(target.remoteId, `${dir}/${CONFIG_DIR}`, configs)).catch(() => {});
     }
@@ -409,7 +426,7 @@ export function modTools(deps: Deps) {
    * 退避できないとき(Mod・フォルダが無い・大きすぎる・読めない)は "" を返し、入れ替える・外すはそのまま続ける
    */
   async function saveConfig(target: Target, p: Profile, jar: string) {
-    if (p.kind || PLATFORMS[p.platform].type !== "plugin" || !target.row.backupConfig) return ""; // サーバーの設定で退避しないものは退避しない
+    if (isDatapackProfile(p) || PLATFORMS[p.platform].type !== "plugin" || !target.row.backupConfig) return ""; // サーバーの設定で退避しないものは退避しない
     const dir = PLATFORMS[p.platform].dir;
     try {
       const name = analyzeJar(await target.client.readBytes(target.remoteId, `${dir}/${jar}`, IDENTIFY_BYTES), jar).name.toLowerCase();
@@ -452,9 +469,22 @@ export function modTools(deps: Deps) {
     }
   }
 
-  /** 外す: 消さずに名前を変えて残し(変更の履歴から元に戻せる)、プラグインの設定フォルダも退避しておく。外したものの名前を返す */
-  async function removeFrom(target: Target, server: Profile, userId: string | null, filename: string) {
-    const p = fileProfile(server, filename);
+  /** サーバーにあるファイルの置き場所: 入れた記録から。記録が無ければ、ハイブリッドのサーバーの plugins/ にあるなら "plugin"(それ以外は "") */
+  async function placeIn(target: Target, p: Profile, filename: string) {
+    const [rec] = await db.select({ kind: installedMod.kind }).from(installedMod).where(and(eq(installedMod.serverId, target.row.id), eq(installedMod.filename, filename)));
+    if (rec) return rec.kind;
+    const side = isDatapackFile(filename) ? null : profileFor(p, "plugin");
+    if (!side || side.kind !== "plugin") return "";
+    const list = await remote(() => target.client.listFiles(target.remoteId, PLATFORMS[side.platform].dir)).catch(() => []);
+    return list.some((f) => f.isFile && f.name === filename) ? "plugin" : "";
+  }
+
+  /**
+   * 外す: 消さずに名前を変えて残し(変更の履歴から元に戻せる)、プラグインの設定フォルダも退避しておく。外したものの名前を返す。
+   * place は置き場所(ハイブリッドのサーバーの plugins/ なら "plugin"。省くと入れた記録から)
+   */
+  async function removeFrom(target: Target, server: Profile, userId: string | null, filename: string, place?: string) {
+    const p = fileProfile(server, filename, place ?? await placeIn(target, server, filename));
     const dir = await dirOf(target, p);
     const backup = filename + REMOVED_SUFFIX;
     const config = await saveConfig(target, p, filename);
@@ -465,7 +495,7 @@ export function modTools(deps: Deps) {
     });
     const [rec] = await db.delete(installedMod).where(and(eq(installedMod.serverId, target.row.id), eq(installedMod.filename, filename))).returning();
     await logChange(target.row.id, userId, {
-      action: "外す", title: rec?.title ?? filename, backup, config,
+      action: "外す", title: rec?.title ?? filename, backup, config, kind: placeOf(p),
       removed: rec ? { filename, source: rec.source, projectId: rec.projectId, versionId: rec.versionId, versionNumber: rec.versionNumber, title: rec.title } : { filename },
     }, target, server);
     return rec?.title ?? filename;
@@ -631,11 +661,11 @@ export function modTools(deps: Deps) {
     }
     // 同じ名前のプラグイン・Mod が別のファイル名で入っていれば(手で置いたもの・ほかの配布元から入れたもの)外す。
     // Paper は同じ名前のものが 2 つあると読み込めない。外したものは「外す」と同じく、変更の履歴から元に戻せる
-    const dupes = p.kind ? [] : await sameNamed(target, dir, file.filename, stale.map((o) => o.filename));
-    for (const f of dupes) await removeFrom(target, p, userId, f);
+    const dupes = isDatapackProfile(p) ? [] : await sameNamed(target, dir, file.filename, stale.map((o) => o.filename));
+    for (const f of dupes) await removeFrom(target, p, userId, f, placeOf(p));
     const values = {
       id: randomUUID(), serverId: row.id, source, projectId, versionId: file.versionId, versionNumber: file.versionNumber,
-      title: info?.title || file.filename, filename: file.filename, installedBy: userId, installedAt: new Date(),
+      title: info?.title || file.filename, filename: file.filename, kind: placeOf(p), installedBy: userId, installedAt: new Date(),
     };
     const { id: _, ...update } = values;
     await db.insert(installedMod).values(values).onConflictDoUpdate({ target: [installedMod.serverId, installedMod.filename], set: update });
@@ -702,7 +732,7 @@ export function modTools(deps: Deps) {
     const todo = records.filter((r) => isItemSource(r.source) && !holds.has(`${r.source}:${r.projectId}`) && !pins.has(`${r.source}:${r.projectId}`) && !isDisabled(r.filename));
     // 配布元に一度に送りすぎない(outdatedServers と同じ 8 件ずつ)。結果は記録の順に並べる
     for (let i = 0; i < todo.length; i += 8) {
-      const got = await Promise.allSettled(todo.slice(i, i + 8).map((r) => latestChecked(r.source as ItemSource, r.projectId, fileProfile(p, r.filename), teamId)));
+      const got = await Promise.allSettled(todo.slice(i, i + 8).map((r) => latestChecked(r.source as ItemSource, r.projectId, fileProfile(p, r.filename, r.kind), teamId)));
       got.forEach((g, k) => {
         const r = todo[i + k];
         if (g.status === "rejected") {
@@ -716,13 +746,20 @@ export function modTools(deps: Deps) {
     return out;
   }
 
-  /** サーバーにあるアドオン(サーバーの種類のフォルダの .jar と、ワールドの datapacks の .zip。無効にしたものも) */
+  /**
+   * サーバーにあるアドオン(サーバーの種類のフォルダの .jar と、ワールドの datapacks の .zip。無効にしたものも)。
+   * Mod とプラグインの両方を入れられるサーバーは、plugins/ の .jar も(place = "plugin"。plugins/ がまだ無ければ飛ばす)
+   */
   async function addonsIn(target: Target, p: Profile) {
-    const out: { name: string; size: number; dir: string; datapack: boolean; modifiedAt: string }[] = [];
-    for (const q of [fileProfile(p, ".jar"), ...(kindsOf(p.platform).includes("datapack") ? [fileProfile(p, ".zip")] : [])]) {
+    const out: { name: string; size: number; dir: string; datapack: boolean; place: string; modifiedAt: string }[] = [];
+    const base = baseProfile(p);
+    const side = pluginSideOf(base.platform);
+    for (const q of [base, ...(side ? [fileProfile(base, ".jar", "plugin")] : []), ...(kindsOf(base.platform).includes("datapack") ? [fileProfile(base, ".zip")] : [])]) {
       const dir = await dirOf(target, q);
-      for (const f of await remote(() => target.client.listFiles(target.remoteId, dir))) {
-        if (f.isFile && ADDON.test(f.name) && (q.kind ? DATAPACK : JAR).test(f.name)) out.push({ name: f.name, size: f.size, dir, datapack: !!q.kind, modifiedAt: f.modifiedAt });
+      const list = q.kind === "plugin" ? await remote(() => target.client.listFiles(target.remoteId, dir)).catch(() => []) : await remote(() => target.client.listFiles(target.remoteId, dir));
+      const dp = isDatapackProfile(q);
+      for (const f of list) {
+        if (f.isFile && ADDON.test(f.name) && (dp ? DATAPACK : JAR).test(f.name) && !out.some((o) => o.name === f.name)) out.push({ name: f.name, size: f.size, dir, datapack: dp, place: placeOf(q), modifiedAt: f.modifiedAt });
       }
     }
     return out;
@@ -736,7 +773,7 @@ export function modTools(deps: Deps) {
     const { row, client, remoteId } = target;
     const known = new Set((await db.select({ f: installedMod.filename }).from(installedMod).where(eq(installedMod.serverId, row.id))).map((r) => r.f));
     const unknown = (await addonsIn(target, p)).filter((f) => !known.has(f.name) && (!only || f.name === only)).slice(0, IDENTIFY_MAX);
-    const hashes: { filename: string; sha1: string; sha256: string; fp: number }[] = [];
+    const hashes: { filename: string; place: string; sha1: string; sha256: string; fp: number }[] = [];
     for (const f of unknown) {
       // 同じ名前・大きさ・更新日時の jar は、前に読んだハッシュを使う(比較を開くたびに読み直さない)
       const key = f.modifiedAt ? `${row.id}|${f.dir}/${f.name}|${f.size}|${f.modifiedAt}` : "";
@@ -749,13 +786,13 @@ export function modTools(deps: Deps) {
           identifyHashes.set(key, h);
         }
       }
-      hashes.push({ filename: f.name, ...h });
+      hashes.push({ filename: f.name, place: f.place, ...h });
     }
     const mr = await fromSource(() => modrinth.byHashes(hashes.map((h) => h.sha1)));
     // Hangar はプラグインだけ・1 つずつ問い合わせる(つながらなければ、見つからなかったものとして続ける)
     const hg = new Map<string, Awaited<ReturnType<typeof hangar.byHash>>>();
-    if (hangarPlatform(p.platform)) {
-      for (const h of hashes) if (!mr.has(h.sha1) && h.filename.toLowerCase().endsWith(".jar")) hg.set(h.sha256, await hangar.byHash(h.sha256).catch(() => null));
+    if (hangarPlatform(p.platform) || pluginSideOf(baseProfile(p).platform)) {
+      for (const h of hashes) if (!mr.has(h.sha1) && h.filename.toLowerCase().endsWith(".jar") && (hangarPlatform(p.platform) || h.place === "plugin")) hg.set(h.sha256, await hangar.byHash(h.sha256).catch(() => null));
     }
     const key = await cfKeyOf(teamId);
     const rest = hashes.filter((h) => !mr.has(h.sha1) && !hg.get(h.sha256)).map((h) => h.fp);
@@ -769,9 +806,9 @@ export function modTools(deps: Deps) {
       if (!hit) continue;
       const info = await project(hit.source, hit.projectId, teamId).catch(() => null);
       const title = info?.title || h.filename;
-      const values = { serverId: row.id, source: hit.source, projectId: hit.projectId, versionId: hit.versionId, versionNumber: hit.versionNumber, title, filename: h.filename, installedBy: userId, installedAt: new Date() };
+      const values = { serverId: row.id, source: hit.source, projectId: hit.projectId, versionId: hit.versionId, versionNumber: hit.versionNumber, title, filename: h.filename, kind: h.place, installedBy: userId, installedAt: new Date() };
       await db.insert(installedMod).values({ id: randomUUID(), ...values }).onConflictDoUpdate({ target: [installedMod.serverId, installedMod.filename], set: values });
-      await remember(teamId, userId, hit.source, hit.projectId, { title, slug: info?.slug ?? "", iconUrl: info?.iconUrl ?? "", projectType: fileProfile(p, h.filename).kind ?? PLATFORMS[p.platform].type });
+      await remember(teamId, userId, hit.source, hit.projectId, { title, slug: info?.slug ?? "", iconUrl: info?.iconUrl ?? "", projectType: typeOfFile(p, h.filename, h.place) });
       found.push({ filename: h.filename, title, source: hit.source, versionNumber: hit.versionNumber });
     }
     return { checked: hashes.length, found, missing: hashes.filter((h) => !found.some((f) => f.filename === h.filename)).map((h) => h.filename), curseforge: !!key };
@@ -845,13 +882,13 @@ export function modTools(deps: Deps) {
     return { missing: missing.sort((a, b) => a.title.localeCompare(b.title)), errors: [...new Set(errors)] };
   }
 
-  return { metasIn, unmetOf, teamPinsOf, files, missingOf, pickOf, modrinth, spiget, hangar, curseforge, cfKeyOf, latestFile, latestChecked, fileById, versionsOf, mergedRows, project, profileOf, needProfile, remember, installInto, holdsOf, pinsOf, updatesOf, logChange, removeFrom, restoreConfig, identifyIn, dirOf, addonsIn, packVersions };
+  return { metasIn, unmetOf, teamPinsOf, files, missingOf, pickOf, modrinth, spiget, hangar, curseforge, cfKeyOf, latestFile, latestChecked, fileById, versionsOf, mergedRows, project, profileOf, needProfile, remember, installInto, holdsOf, pinsOf, updatesOf, logChange, removeFrom, restoreConfig, identifyIn, dirOf, addonsIn, packVersions, placeIn };
 }
 
 export function libraryService(deps: Deps) {
   const { db, auth } = deps;
   const { record } = eventService(deps);
-  const { metasIn, unmetOf, teamPinsOf, files, missingOf, modrinth, spiget, hangar, curseforge, cfKeyOf, latestFile, latestChecked, fileById, versionsOf, mergedRows, project, profileOf, needProfile, remember, installInto, holdsOf, pinsOf, updatesOf, logChange, removeFrom, restoreConfig, identifyIn, dirOf, addonsIn, packVersions } = modTools(deps);
+  const { metasIn, unmetOf, teamPinsOf, files, missingOf, modrinth, spiget, hangar, curseforge, cfKeyOf, latestFile, latestChecked, fileById, versionsOf, mergedRows, project, profileOf, needProfile, remember, installInto, holdsOf, pinsOf, updatesOf, logChange, removeFrom, restoreConfig, identifyIn, dirOf, addonsIn, packVersions, placeIn } = modTools(deps);
   // このチームで探せる配布元(CurseForge は API キーを設定したときだけ)
   const sourcesOf = async (teamId: string) => ["modrinth", "spigot", "hangar", ...((await cfKeyOf(teamId)) ? ["curseforge"] : [])];
   const sourceOf = (v: string) => {
@@ -919,13 +956,15 @@ export function libraryService(deps: Deps) {
   async function targetProfile(teamId: string, serverId: string, p: Profile, source: string, projectId: string, kind?: string) {
     let t = kind;
     if (!t) {
-      const [rec] = await db.select({ f: installedMod.filename }).from(installedMod)
+      const [rec] = await db.select({ f: installedMod.filename, kind: installedMod.kind }).from(installedMod)
         .where(and(eq(installedMod.serverId, serverId), eq(installedMod.source, source), eq(installedMod.projectId, projectId)));
-      if (rec) return fileProfile(p, rec.f);
+      if (rec) return fileProfile(p, rec.f, rec.kind);
       t = (await db.select({ t: libraryItem.projectType }).from(libraryItem)
         .where(and(eq(libraryItem.teamId, teamId), eq(libraryItem.source, source), eq(libraryItem.projectId, projectId))))[0]?.t;
     }
-    if (t === "plugin" || t === "mod" || !isItemType(t)) return p; // 種類の違う Mod・プラグインは、これまでどおり配布元に合う版を探す
+    // Mod とプラグインの両方を入れられるサーバーのプラグインは plugins/ に。種類の違う Mod・プラグインは、これまでどおり配布元に合う版を探す
+    if (t === "plugin" && pluginSideOf(p.platform)) return profileFor(p, "plugin")!;
+    if (t === "plugin" || t === "mod" || !isItemType(t)) return p;
     const q = profileFor(p, t);
     if (q) return q;
     throw new HttpError(400, t === "datapack" ? "このサーバーにはワールドが無いので、データパックは入れられません"
@@ -959,7 +998,7 @@ export function libraryService(deps: Deps) {
     const { teamId } = who;
     if (fresh) forgetLatest(teamId);
     const scope = await serverScope(deps, who);
-    const rows = await db.select({ serverId: server.id, source: installedMod.source, projectId: installedMod.projectId, versionId: installedMod.versionId, filename: installedMod.filename, platform: serverProfile.platform, mcVersion: serverProfile.mcVersion })
+    const rows = await db.select({ serverId: server.id, source: installedMod.source, projectId: installedMod.projectId, versionId: installedMod.versionId, filename: installedMod.filename, place: installedMod.kind, platform: serverProfile.platform, mcVersion: serverProfile.mcVersion })
       .from(installedMod).innerJoin(server, eq(installedMod.serverId, server.id)).innerJoin(serverProfile, eq(serverProfile.serverId, server.id))
       .where(eq(server.teamId, teamId));
     const holds = new Set((await db.select({ serverId: serverHold.serverId, source: serverHold.source, projectId: serverHold.projectId }).from(serverHold)
@@ -971,7 +1010,7 @@ export function libraryService(deps: Deps) {
     // 同じ配布元・種類・バージョンの組は 1 回だけ問い合わせる。問い合わせられなかったものは「更新あり」にしない
     const latest = new Map<string, Promise<string | null>>();
     const latestOf = (r: (typeof todo)[number]) => {
-      const p = fileProfile({ platform: r.platform as Platform, mcVersion: r.mcVersion }, r.filename);
+      const p = fileProfile({ platform: r.platform as Platform, mcVersion: r.mcVersion }, r.filename, r.place);
       const k = `${r.source}:${r.projectId}:${r.platform}:${r.mcVersion ?? ""}:${p.kind ?? ""}`;
       if (!latest.has(k)) {
         latest.set(k, latestChecked(r.source as ItemSource, r.projectId, p, teamId)
@@ -1471,6 +1510,8 @@ export function libraryService(deps: Deps) {
       const dir = PLATFORMS[profile.platform].dir;
       const files = await addonsIn(target, profile);
       const datapacks = kindsOf(profile.platform).includes("datapack") ? await dirOf(target, fileProfile(profile, ".zip")) : null;
+      const side = profileFor(profile, "plugin");
+      const plugins = side?.kind === "plugin" ? PLATFORMS[side.platform].dir : null; // Mod とプラグインの両方を入れられるサーバーのプラグインのフォルダ
       const records = new Map((await db.select().from(installedMod).where(eq(installedMod.serverId, row.id))).map((r) => [r.filename, r]));
       const holds = await holdsOf(row.id);
       const pins = await pinsOf(row.id);
@@ -1482,11 +1523,11 @@ export function libraryService(deps: Deps) {
       const icons = new Map((await db.select({ source: libraryItem.source, projectId: libraryItem.projectId, iconUrl: libraryItem.iconUrl }).from(libraryItem)
         .where(eq(libraryItem.teamId, who.teamId))).filter((i) => i.iconUrl).map((i) => [`${i.source}:${i.projectId}`, i.iconUrl]));
       return {
-        dir, datapacks,
+        dir, datapacks, plugins,
         items: files.map((f) => {
           const r = records.get(f.name);
           return {
-            filename: f.name, size: f.size, disabled: isDisabled(f.name), datapack: f.datapack,
+            filename: f.name, size: f.size, disabled: isDisabled(f.name), datapack: f.datapack, plugin: f.place === "plugin",
             ...(!r && metas.get(f.name)?.key ? { name: metas.get(f.name)!.name, version: metas.get(f.name)!.version, key: metas.get(f.name)!.key } : {}),
             ...(r ? { source: r.source, projectId: r.projectId, versionId: r.versionId, versionNumber: r.versionNumber, title: r.title, iconUrl: icons.get(`${r.source}:${r.projectId}`) ?? "", held: holds.has(`${r.source}:${r.projectId}`), pinned: pins.get(`${r.source}:${r.projectId}`)?.versionNumber ?? null, canRollback: history.has(`${r.source}:${r.projectId}`) } : {}),
           };
@@ -1520,7 +1561,7 @@ export function libraryService(deps: Deps) {
       const [rec] = await db.select().from(installedMod).where(and(eq(installedMod.serverId, target.row.id), eq(installedMod.filename, filename)));
       if (rec && isItemSource(rec.source) && rec.source !== "upload") {
         const info = await project(rec.source, rec.projectId, teamId).catch(() => null);
-        await remember(teamId, user.id, rec.source, rec.projectId, { title: info?.title || rec.title, slug: info?.slug ?? "", iconUrl: info?.iconUrl ?? "", projectType: fileProfile(p, filename).kind ?? PLATFORMS[p.platform].type });
+        await remember(teamId, user.id, rec.source, rec.projectId, { title: info?.title || rec.title, slug: info?.slug ?? "", iconUrl: info?.iconUrl ?? "", projectType: typeOfFile(p, filename, rec.kind) });
         await record({ teamId, userId: user.id, kind: "admin", action: "ライブラリに足す", target: rec.title, detail: SOURCE_LABEL[rec.source] });
         return { title: rec.title, how: "source" as const };
       }
@@ -1544,7 +1585,8 @@ export function libraryService(deps: Deps) {
       const target = await serverOf(deps, who, id);
       const { row, client, remoteId } = target;
       const p = await needProfile(row.id);
-      const dir = await dirOf(target, fileProfile(p, filename));
+      const place = await placeIn(target, p, filename);
+      const dir = await dirOf(target, fileProfile(p, filename, place));
       const to = enable ? filename.slice(0, -DISABLED.length) : filename + DISABLED;
       const list = await remote(() => client.listFiles(remoteId, dir));
       if (!list.some((f) => f.isFile && f.name === filename)) throw new HttpError(404, "ファイルが見つかりません");
@@ -1553,23 +1595,26 @@ export function libraryService(deps: Deps) {
       const [rec] = await db.update(installedMod).set({ filename: to }).where(and(eq(installedMod.serverId, row.id), eq(installedMod.filename, filename))).returning({ title: installedMod.title });
       const action = enable ? "有効にする" : "無効にする";
       const name = rec?.title ?? (enable ? to : filename); // 記録の名前は .disabled の付かないほう(有効にしたあとの名前)
-      await logChange(row.id, user.id, { action, title: name, added: to, removed: { filename } }, target, p);
+      await logChange(row.id, user.id, { action, title: name, added: to, removed: { filename }, kind: place }, target, p);
       await record({ teamId, userId: user.id, kind: "changes", action, target: row.name, detail: name });
       return { filename: to };
     },
 
     /**
-     * 配布元で、このサーバーの種類とバージョンに合うものを探す(kind = "datapack" ならデータパック)。
+     * 配布元で、このサーバーの種類とバージョンに合うものを探す(kind = "datapack" ならデータパック、"plugin" なら Mod とプラグインの両方を入れられるサーバーのプラグイン)。
      * 合うもの(support: ok)を先に、そのあとに合わないもの(no)・SpigotMC のように分からないもの(unknown)。サーバーのバージョンが決まっていなければ全部 unknown
      */
     async search(headers: Headers, id: string, query: string, source = "modrinth", kind?: string) {
       const who = await requireTeam(auth, headers);
       const { teamId } = who;
       const { row } = await serverOf(deps, who, id);
-      const p = await needProfile(row.id);
+      const server = await needProfile(row.id);
       const src = searchable(source);
       const dp = kind === "datapack" ? "datapack" as const : undefined;
-      if (dp && !profileFor(p, dp)) throw new HttpError(400, "このサーバーにはワールドが無いので、データパックは入れられません");
+      if (dp && !profileFor(server, dp)) throw new HttpError(400, "このサーバーにはワールドが無いので、データパックは入れられません");
+      const side = kind === "plugin" ? profileFor(server, "plugin") : null;
+      if (kind === "plugin" && !side) throw new HttpError(400, "このサーバーにはプラグインを入れられません");
+      const p = side ?? server; // ハイブリッドのサーバーのプラグインは、プラグインの側の種類で探す
       if (src === "spigot" && (dp || PLATFORMS[p.platform].type !== "plugin")) throw new HttpError(400, "SpigotMC にあるのはプラグインだけです");
       if (src === "hangar" && (dp || PLATFORMS[p.platform].type !== "plugin")) throw new HttpError(400, "Hangar にあるのはプラグインだけです");
       const cf = src === "curseforge" ? await curseforge(teamId) : null;
@@ -1667,7 +1712,7 @@ export function libraryService(deps: Deps) {
         if (c.action === "展開" || c.action === "展開中" || c.action === "展開中断") return { id: c.id, action: c.action, title: c.title, iconUrl: "", type: "extract" as string, at: c.at.toISOString(), by: by ?? "", added: c.added, removed: "", version: "", undone: c.undone, config: false, undoable: false, extract: c.action === "展開" && !c.undone && !!c.removed, status: c.action === "展開中" ? "running" : c.action === "展開中断" ? "aborted" : "done" };
         const removed = c.removed ? (JSON.parse(c.removed) as Removed) : null;
         return {
-          id: c.id, action: c.action, title: c.title, iconUrl: icons.get(c.title) ?? "", type: isDatapackFile(c.added || removed?.filename || "") ? "datapack" : prof ? PLATFORMS[prof.platform].type : "plugin", at: c.at.toISOString(), by: by ?? "", added: c.added, removed: removed?.filename ?? "",
+          id: c.id, action: c.action, title: c.title, iconUrl: icons.get(c.title) ?? "", type: isDatapackFile(c.added || removed?.filename || "") ? "datapack" : c.kind === "plugin" ? "plugin" : prof ? PLATFORMS[prof.platform].type : "plugin", at: c.at.toISOString(), by: by ?? "", added: c.added, removed: removed?.filename ?? "",
           version: removed?.versionNumber ?? "", undone: c.undone, config: !!c.configBackup, extract: false, status: "",
           // 外したもの・新しく入れたもの・無効と有効の切り替えは戻せる。更新は前の版の記録があるもの(SpigotMC は保存した版があるときだけ。戻すときに確かめる)
           undoable: !c.undone && (c.action === "外す" || c.action === "無効にする" || c.action === "有効にする" || (c.action === "入れる" && !!c.added)
@@ -1691,7 +1736,7 @@ export function libraryService(deps: Deps) {
       if (c.action === "展開" || c.action === "展開中" || c.action === "展開中断") throw new HttpError(400, "圧縮ファイルの展開は、ファイルの権限のある人が、展開の履歴から元に戻します");
       const p = await needProfile(row.id);
       const removed = c.removed ? (JSON.parse(c.removed) as Removed) : null;
-      const q = fileProfile(p, removed?.filename || c.added); // データパックはワールドの datapacks
+      const q = fileProfile(p, removed?.filename || c.added, c.kind); // データパックはワールドの datapacks、ハイブリッドのサーバーのプラグインは plugins/
       const dir = await dirOf(target, q);
       const files = await remote(() => client.listFiles(remoteId, dir));
       if (c.action === "外す" && removed) {
@@ -1700,7 +1745,7 @@ export function libraryService(deps: Deps) {
         await remote(() => client.rename(remoteId, dir, c.backup, removed.filename));
         if (removed.source && removed.projectId && removed.versionId) {
           await db.insert(installedMod).values({ id: randomUUID(), serverId: row.id, source: removed.source, projectId: removed.projectId, versionId: removed.versionId,
-            versionNumber: removed.versionNumber ?? "", title: removed.title ?? removed.filename, filename: removed.filename, installedBy: user.id }).onConflictDoNothing();
+            versionNumber: removed.versionNumber ?? "", title: removed.title ?? removed.filename, filename: removed.filename, kind: c.kind, installedBy: user.id }).onConflictDoNothing();
         }
       } else if (c.action === "入れる" && c.added) {
         if (files.some((f) => f.name === c.added)) await remote(() => client.deleteFiles(remoteId, dir, [c.added]));
@@ -1718,7 +1763,7 @@ export function libraryService(deps: Deps) {
       } else {
         throw new HttpError(400, "この変更は元に戻せません");
       }
-      if (c.configBackup) await restoreConfig(target, p, c.configBackup);
+      if (c.configBackup) await restoreConfig(target, q, c.configBackup);
       await db.update(serverChange).set({ undone: true }).where(eq(serverChange.id, c.id));
       await record({ teamId, userId: user.id, kind: "changes", action: "変更を元に戻す", target: row.name, detail: `${c.action}: ${c.title}` });
     },
@@ -1756,10 +1801,11 @@ export function libraryService(deps: Deps) {
       // フォルダーをまたぐ名前は受け付けず、いまフォルダーにある .jar(無効にしたものを含む)だけを外す
       if (!ADDON.test(filename)) throw new HttpError(400, "ファイルの名前が正しくありません");
       const p = await needProfile(row.id);
-      const dir = await dirOf(target, fileProfile(p, filename));
+      const place = await placeIn(target, p, filename);
+      const dir = await dirOf(target, fileProfile(p, filename, place));
       const present = (await remote(() => client.listFiles(remoteId, dir))).some((f) => f.isFile && f.name === filename);
       if (!present) throw new HttpError(404, "ファイルが見つかりません");
-      await removeFrom(target, p, user.id, filename);
+      await removeFrom(target, p, user.id, filename, place);
       await record({ teamId, userId: user.id, kind: "changes", action: "外す", target: row.name, detail: filename });
     },
 

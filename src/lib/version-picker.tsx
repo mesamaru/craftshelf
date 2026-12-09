@@ -10,7 +10,7 @@ import { mcCompare, mcRange } from "~/lib/platforms";
 import { SOURCE_LABEL, type ItemSource, sourceLabel } from "~/lib/sources";
 
 export type VRow = Awaited<ReturnType<typeof modVersions>>[number];
-export type VArgs = { id: string; projectId: string; source: ItemSource; kind?: "datapack" };
+export type VArgs = { id: string; projectId: string; source: ItemSource; kind?: "datapack" | "plugin" };
 
 const SUPPORT: Record<VRow["support"], [string, string]> = { ok: ["対応", "ok"], unknown: ["対応不明", "muted-badge"], no: ["非対応", "bad"] };
 const TYPE: Record<string, string> = { beta: "ベータ", alpha: "アルファ" };

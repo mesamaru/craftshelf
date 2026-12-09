@@ -69,6 +69,7 @@ function ServerPage() {
   const access = useServerFn(filesAccess);
   const [items, setItems] = useState<Installed[] | null>(null);
   const [datapacks, setDatapacks] = useState<string | null>(null); // ワールドのデータパックのフォルダ
+  const [plugins, setPlugins] = useState<string | null>(null); // Mod とプラグインの両方を入れられるサーバーの、プラグインのフォルダ
   const [updates, setUpdates] = useState<Map<string, Update> | null>(null);
   const [deps, setDeps] = useState<Deps | null>(null);
   const [soft, setSoft] = useState<SoftInfo | string | null>(null);
@@ -84,7 +85,7 @@ function ServerPage() {
   const checkUpdates = () => check({ data: { id: server.id } }).then((u) => setUpdates(new Map(u.map((x) => [x.filename, x]))), (e) => setError(message(e)));
   const reload = () => {
     if (!server.profile) return;
-    list({ data: { id: server.id } }).then((r) => { setItems(r.items); setDatapacks(r.datapacks); setError(""); }, (e) => setError(message(e)));
+    list({ data: { id: server.id } }).then((r) => { setItems(r.items); setDatapacks(r.datapacks); setPlugins(r.plugins); setError(""); }, (e) => setError(message(e)));
   };
   useEffect(() => {
     setItems(null);
@@ -105,7 +106,7 @@ function ServerPage() {
   const tabs = TABS.filter(([t]) => t !== "console" || control).map(([t, n]) => [t, t === "addons" && items ? `${n} ${items.length}` : n] as const);
   const shown = tabs.some(([t]) => t === tab) ? tab : "overview";
   const addons = { id: server.id, profile: server.profile, items, updates, deps, error, edit: perms.edit, local: app.mode === "self",
-    dir: server.profile ? [PLATFORMS[server.profile.platform as keyof typeof PLATFORMS]?.dir, datapacks].filter(Boolean).map((d) => `${d}/`).join("・") : "",
+    dir: server.profile ? [PLATFORMS[server.profile.platform as keyof typeof PLATFORMS]?.dir, plugins, datapacks].filter(Boolean).map((d) => `${d}/`).join("・") : "",
     sources: server.sources as Source[], onChange: () => { reload(); checkDeps(); }, onUpdates: checkUpdates, setUpdates };
   const kind = kindLabel(server.profile?.platform, server.profile?.mcVersion);
   const state = st?.state ?? "";
@@ -355,6 +356,7 @@ function Addons(a: AddonProps) {
     );
   }
   const type = PLATFORMS[a.profile.platform as keyof typeof PLATFORMS]?.type ?? "plugin";
+  const hybrid = type === "mod" && kindsOf(a.profile.platform).includes("plugin"); // Mod とプラグインの両方を入れられるサーバー(Mohist・Youer など)
   const run = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
     setErr("");
@@ -421,11 +423,12 @@ function Addons(a: AddonProps) {
           const u = upd(m);
           return (
             <div className="row" key={m.filename}>
-              <AddonIcon type={m.datapack ? "datapack" : type} url={m.iconUrl} />
+              <AddonIcon type={m.datapack ? "datapack" : m.plugin ? "plugin" : type} url={m.iconUrl} />
               <span className="mid">
                 <span className="ttl">
                   <span translate="no">{m.title ?? m.name ?? m.filename}</span>
                   {m.datapack && <span className="tag">データパック</span>}
+                  {m.plugin && <span className="tag">プラグイン</span>}
                   {m.disabled && <span className="tag">無効</span>}
                   {m.held && <span className="tag">更新を止めています</span>}
                   {m.pinned && <span className="tag" title="結び付けたセットで版を固定しています">固定</span>}
@@ -473,8 +476,8 @@ function Addons(a: AddonProps) {
 
       {sheet === "search" && (
         <Sheet title="入れる" onClose={() => setSheet("")}>
-          <AddSheet id={id} installed={items ?? []} datapacks={kindsOf(a.profile.platform as keyof typeof PLATFORMS).includes("datapack")} type={type} mc={a.profile.mcVersion ?? ""}
-            sources={a.sources.filter((s) => !pluginOnly(s) || type === "plugin")} onInstalled={a.onChange} />
+          <AddSheet id={id} installed={items ?? []} datapacks={kindsOf(a.profile.platform).includes("datapack")} plugins={hybrid} type={type} mc={a.profile.mcVersion ?? ""}
+            sources={a.sources.filter((s) => !pluginOnly(s) || type === "plugin" || hybrid)} onInstalled={a.onChange} />
         </Sheet>
       )}
       {sheet === "sync" && (
@@ -494,7 +497,7 @@ function Versions({ id, item, mc, onDone, onClose }: { id: string; item: Install
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [now, setNow] = useState({ id: item.versionId, number: item.versionNumber }); // 変えたら「今」の印と見出しも変える
-  const args: VArgs = { id, projectId: item.projectId!, source: item.source as Source, kind: item.datapack ? "datapack" : undefined };
+  const args: VArgs = { id, projectId: item.projectId!, source: item.source as Source, kind: item.datapack ? "datapack" : item.plugin ? "plugin" : undefined };
   const pick = async (v: VRow) => {
     setBusy(true);
     setError("");
@@ -524,8 +527,8 @@ type Chosen = { source: Source | "upload"; projectId: string; title: string; ico
 
 // 入れる(2 段): 1 段目 = プラグイン(Mod)の一覧(配布元で探す / ライブラリ)、2 段目 = そのものの版の一覧。
 // 一覧の「対応」の印は、このサーバーの Minecraft に対応する版があるか
-function AddSheet({ id, installed, sources, datapacks, type, mc, onInstalled }:
-  { id: string; installed: Installed[]; sources: Source[]; datapacks: boolean; type: "plugin" | "mod"; mc: string; onInstalled: () => void }) {
+function AddSheet({ id, installed, sources, datapacks, plugins, type, mc, onInstalled }:
+  { id: string; installed: Installed[]; sources: Source[]; datapacks: boolean; plugins: boolean; type: "plugin" | "mod"; mc: string; onInstalled: () => void }) {
   const [tab, setTab] = useState<"find" | "library" | "set">("find");
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
@@ -538,20 +541,22 @@ function AddSheet({ id, installed, sources, datapacks, type, mc, onInstalled }:
   return (
     <>
       <Seg label="入れるもの" value={tab} options={[["find", "探す"], ["library", "ライブラリ"], ["set", "セット"]] as const} onChange={setTab} />
-      {tab === "find" ? <Find id={id} have={have} sources={sources} datapacks={datapacks} type={type} onChoose={setChosen} />
-        : tab === "library" ? <FromLibrary have={have} mc={mc} datapacks={datapacks} type={type} onChoose={setChosen} />
-        : <FromSet id={id} have={have} datapacks={datapacks} type={type} onInstalled={onInstalled} />}
+      {tab === "find" ? <Find id={id} have={have} sources={sources} datapacks={datapacks} plugins={plugins} type={type} onChoose={setChosen} />
+        : tab === "library" ? <FromLibrary have={have} mc={mc} datapacks={datapacks} plugins={plugins} type={type} onChoose={setChosen} />
+        : <FromSet id={id} have={have} datapacks={datapacks} plugins={plugins} type={type} onInstalled={onInstalled} />}
     </>
   );
 }
 
 // 1 段目の「探す」: 配布元の検索結果(合うものを先に)
-function Find({ id, have, sources, datapacks, type, onChoose }:
-  { id: string; have: Set<string>; sources: Source[]; datapacks: boolean; type: "plugin" | "mod"; onChoose: (c: Chosen) => void }) {
+function Find({ id, have, sources, datapacks, plugins, type, onChoose }:
+  { id: string; have: Set<string>; sources: Source[]; datapacks: boolean; plugins: boolean; type: "plugin" | "mod"; onChoose: (c: Chosen) => void }) {
   const search = useServerFn(searchMods);
   const [source, setSource] = useState<Source>("modrinth");
-  const [kind, setKind] = useState<"" | "datapack">(""); // datapack なら、ワールドのデータパックを探す
-  const shown = kind ? sources.filter((s) => !pluginOnly(s)) : sources;
+  // datapack なら、ワールドのデータパックを探す。plugin なら、Mod とプラグインの両方を入れられるサーバーのプラグインを探す
+  const [kind, setKind] = useState<"" | "datapack" | "plugin">("");
+  const pluginsOk = (k: "" | "datapack" | "plugin") => k === "plugin" || (!k && type === "plugin"); // SpigotMC・Hangar はプラグインだけ
+  const shown = pluginsOk(kind) ? sources : sources.filter((s) => !pluginOnly(s));
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Awaited<ReturnType<typeof searchMods>> | null>(null);
   const [error, setError] = useState("");
@@ -566,7 +571,7 @@ function Find({ id, have, sources, datapacks, type, onChoose }:
   };
   useEffect(() => { find(); }, [id]);
   const pickSource = (s: Source) => { setSource(s); setHits(null); find(s); };
-  const pickKind = (k: "" | "datapack") => { const s = k && pluginOnly(source) ? "modrinth" : source; setKind(k); setSource(s); setHits(null); find(s, k); };
+  const pickKind = (k: "" | "datapack" | "plugin") => { const s = !pluginsOk(k) && pluginOnly(source) ? "modrinth" : source; setKind(k); setSource(s); setHits(null); find(s, k); };
 
   return (
     <>
@@ -575,10 +580,11 @@ function Find({ id, have, sources, datapacks, type, onChoose }:
       </form>
       <div className="chips">
         {shown.length > 1 && shown.map((s) => <Chip key={s} on={source === s} onClick={() => pickSource(s)}>{SOURCE_LABEL[s]}</Chip>)}
-        {datapacks && <>
+        {(datapacks || plugins) && <>
           <span className="vsep" />
           <Chip on={!kind} onClick={() => pickKind("")}>{ITEM_TYPES[type]}</Chip>
-          <Chip on={kind === "datapack"} onClick={() => pickKind("datapack")}>{ITEM_TYPES.datapack}</Chip>
+          {plugins && <Chip on={kind === "plugin"} onClick={() => pickKind("plugin")}>{ITEM_TYPES.plugin}</Chip>}
+          {datapacks && <Chip on={kind === "datapack"} onClick={() => pickKind("datapack")}>{ITEM_TYPES.datapack}</Chip>}
         </>}
       </div>
       <section className="group">
@@ -605,14 +611,14 @@ function Find({ id, have, sources, datapacks, type, onChoose }:
 }
 
 // 1 段目の「ライブラリ」: チームのライブラリのもののうち、このサーバーに入れられる種類で、まだ入っていないもの
-function FromLibrary({ have, mc, datapacks, type, onChoose }: { have: Set<string>; mc: string; datapacks: boolean; type: "plugin" | "mod"; onChoose: (c: Chosen) => void }) {
+function FromLibrary({ have, mc, datapacks, plugins, type, onChoose }: { have: Set<string>; mc: string; datapacks: boolean; plugins: boolean; type: "plugin" | "mod"; onChoose: (c: Chosen) => void }) {
   const load = useServerFn(libraryCatalog);
   const [items, setItems] = useState<Awaited<ReturnType<typeof libraryCatalog>>["items"] | null>(null);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   useEffect(() => { load().then((c) => setItems(c.items), (e) => setError(message(e))); }, []);
   const q = query.trim().toLowerCase();
-  const list = (items ?? []).filter((i) => (i.projectType === type || (datapacks && i.projectType === "datapack")) && (!q || i.title.toLowerCase().includes(q)));
+  const list = (items ?? []).filter((i) => (i.projectType === type || (datapacks && i.projectType === "datapack") || (plugins && i.projectType === "plugin")) && (!q || i.title.toLowerCase().includes(q)));
   return (
     <>
       <input className="input" type="search" placeholder="名前" aria-label="ライブラリから探す" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -641,13 +647,13 @@ function FromLibrary({ have, mc, datapacks, type, onChoose }: { have: Set<string
 type SetRow = Awaited<ReturnType<typeof listSets>>[number];
 
 // 1 段目の「セット」: チームのセットを選ぶ(このサーバーに入るものの数つき)。選ぶと 2 段目(ApplySet)
-function FromSet({ id, have, datapacks, type, onInstalled }: { id: string; have: Set<string>; datapacks: boolean; type: "plugin" | "mod"; onInstalled: () => void }) {
+function FromSet({ id, have, datapacks, plugins, type, onInstalled }: { id: string; have: Set<string>; datapacks: boolean; plugins: boolean; type: "plugin" | "mod"; onInstalled: () => void }) {
   const load = useServerFn(listSets);
   const [sets, setSets] = useState<SetRow[] | null>(null);
   const [chosen, setChosen] = useState<SetRow | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { load().then(setSets, (e) => setError(message(e))); }, []);
-  const fits = (i: { projectType: string }) => i.projectType === type || (datapacks && i.projectType === "datapack");
+  const fits = (i: { projectType: string }) => i.projectType === type || (datapacks && i.projectType === "datapack") || (plugins && i.projectType === "plugin");
   // 選び直したときに前のセットの結果を残さないよう、セットごとに作り直す(key)
   if (chosen) return <ApplySet key={chosen.id} id={id} set={chosen} have={have} fits={fits} onBack={() => setChosen(null)} onInstalled={onInstalled} />;
   return (
@@ -734,7 +740,8 @@ function PickVersion({ id, mc, chosen, onBack, onInstalled }: { id: string; mc: 
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
-  const kind = chosen.type === "datapack" ? "datapack" as const : undefined;
+  // プラグインは、Mod とプラグインの両方を入れられるサーバーなら plugins/ に(プラグインのサーバーでは、そのまま)
+  const kind = chosen.type === "datapack" ? "datapack" as const : chosen.type === "plugin" ? "plugin" as const : undefined;
   const put = async (v: VRow, auto: boolean) => {
     setBusy(true);
     setError("");

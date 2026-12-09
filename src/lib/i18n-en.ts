@@ -1251,6 +1251,12 @@ export const EN: Record<string, string> = {
   "サーバーが見つかりません": "Server not found",
   "サーバーに入れています…": "Installing on the server…",
   "サーバーに入れる": "Add to a server",
+  "このセットを入れる": "Install this set",
+  "入れる先": "Install to",
+  "入れる先のサーバー": "Server to install to",
+  "サーバーを選ぶ": "Choose a server",
+  "このセットを入れられるサーバーがありません(サーバーの種類を決めると選べます)。": "No server can take this set (choose a server type to make it selectable).",
+  "選んだサーバーに、セットのうちそのサーバーの種類に合うもので、まだ入っていないものを入れます(Paper のサーバーに Mod は入れません)。サーバーにセットを結び付けて、版を選んだりそろえたりするのは「編集」の「サーバー」でできます。": "Installs the items in the set that fit the chosen server's type and aren't installed yet (mods aren't installed on a Paper server). To link the set to a server and choose versions or keep it in sync, use “Servers” under “Edit”.",
   "サーバーに入れる…": "Add to a server…",
   "サーバーに問い合わせています…": "Asking the server…",
   "サーバーの ID が正しくありません": "The server ID is not valid",
@@ -2532,6 +2538,10 @@ export const EN_RULES: [RegExp, To][] = [
   // 03.67.00
   [/^メンバー\((\d+) 人\)$/, "Members ($1)"],
   [/^中身\((\d+) 件\)$/, "Contents ($1)"],
+  [/^(\d+) 件 · このサーバーに入るもの (\d+) 件$/, "$1 items · $2 fit this server"],
+  [/^(\d+) 件 · このサーバーの種類に入るものがありません$/, "$1 items · none fit this server type"],
+  [/^このサーバーに入るもの (\d+) 件 · まだ入っていないもの (\d+) 件$/, "$1 fit this server · $2 not installed yet"],
+  [/(^| · )入るもの (\d+) 件$/, "$1$2 fit"],
   [/^(\d+) 台を入れ替える$/, "Replace $1 servers"],
   // 03.66.00: サーバーの一覧・詳細
   [/^更新 (\d+)$/, "$1 updates"],
